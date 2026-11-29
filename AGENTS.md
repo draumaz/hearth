@@ -2,7 +2,8 @@
 
 A native Android client for Home Assistant: Kotlin, Jetpack Compose, Material 3 Expressive.
 Single `:app` module, package `xyz.draumaz.hearth`. Connects with a long-lived access token over
-Home Assistant's WebSocket API; no WebView anywhere.
+Home Assistant's WebSocket API; no WebView anywhere. GPL-3.0-or-later (the nav pill keeps
+Kestrel's MIT notice, which is GPL-compatible).
 
 ## Commands and verification
 
