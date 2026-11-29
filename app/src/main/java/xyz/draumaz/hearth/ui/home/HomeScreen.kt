@@ -57,6 +57,7 @@ import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -381,37 +382,47 @@ private fun Header() {
 }
 
 /**
- * Says what the link to Home Assistant is doing. Once connected it shows a moment, then folds
- * away to a quiet dot, so it only speaks up when something's wrong.
+ * The home's name as the row's first chip, with a status light: a green dot when connected, a
+ * busy indicator while connecting, a cloud when offline. What the link is doing shows in words
+ * for a moment, then folds away, so the chip only speaks up when something's wrong. Tapping it
+ * while offline retries.
  */
 @Composable
-private fun ConnectionChip(state: ConnectionState, onRetry: () -> Unit) {
+private fun PlaceChip(location: String, state: ConnectionState, onRetry: () -> Unit) {
     var quiet by remember { mutableStateOf(false) }
     LaunchedEffect(state) {
         quiet = false
         if (state == ConnectionState.Connected) { delay(1800); quiet = true }
     }
     val scheme = MaterialTheme.colorScheme
-    val (container, content) = when (state) {
-        is ConnectionState.Failed -> scheme.errorContainer to scheme.onErrorContainer
-        ConnectionState.Connected -> scheme.secondaryContainer to scheme.onSecondaryContainer
-        else -> scheme.surfaceContainerHighest to scheme.onSurfaceVariant
-    }
+    val failed = state is ConnectionState.Failed
     Surface(
+        onClick = onRetry,
+        enabled = failed,
         shape = CircleShape,
-        color = container,
-        modifier = Modifier.clickable(enabled = state is ConnectionState.Failed, role = Role.Button) { onRetry() },
+        color = if (failed) scheme.errorContainer else scheme.surfaceContainerHigh,
+        contentColor = if (failed) scheme.onErrorContainer else scheme.onSurface,
     ) {
-        Row(Modifier.padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            when (state) {
-                ConnectionState.Connecting -> LoadingIndicator(Modifier.size(16.dp), color = content)
-                is ConnectionState.Failed -> Icon(Icons.Rounded.CloudOff, null, Modifier.size(14.dp), tint = content)
-                else -> Box(Modifier.size(8.dp).background(if (state == ConnectionState.Connected) Color(0xFF4CAF50) else content, CircleShape))
+        ChipBody {
+            Box(Modifier.size(ChipIconSize), contentAlignment = Alignment.Center) {
+                when (state) {
+                    ConnectionState.Connecting -> LoadingIndicator(Modifier.size(ChipIconSize), color = LocalContentColor.current)
+                    is ConnectionState.Failed -> Icon(Icons.Rounded.CloudOff, null, Modifier.size(ChipIconSize))
+                    else -> Box(
+                        Modifier.size(10.dp).background(
+                            if (state == ConnectionState.Connected) Color(0xFF4CAF50) else scheme.outline,
+                            CircleShape,
+                        )
+                    )
+                }
             }
+            Spacer(Modifier.width(8.dp))
+            Text(location, style = MaterialTheme.typography.labelLarge)
             AnimatedVisibility(
                 visible = !quiet,
-                enter = expandHorizontally(ExpressiveSprings.defaultSpatial()) + fadeIn(),
-                exit = shrinkHorizontally(ExpressiveSprings.defaultSpatial()) + fadeOut(),
+                // Anchored at the start, so the words fold away behind the name, not over it.
+                enter = expandHorizontally(ExpressiveSprings.defaultSpatial(), expandFrom = Alignment.Start) + fadeIn(),
+                exit = shrinkHorizontally(ExpressiveSprings.defaultSpatial(), shrinkTowards = Alignment.Start) + fadeOut(ExpressiveSprings.fastEffects()),
             ) {
                 AnimatedContent(
                     when (state) {
@@ -422,11 +433,33 @@ private fun ConnectionChip(state: ConnectionState, onRetry: () -> Unit) {
                     },
                     transitionSpec = { fadeIn(ExpressiveSprings.defaultEffects()) togetherWith fadeOut(ExpressiveSprings.fastEffects()) },
                     label = "connText",
-                ) { Text(it, style = MaterialTheme.typography.labelMedium, color = content, modifier = Modifier.padding(start = 6.dp, end = 2.dp)) }
+                ) {
+                    Text(
+                        " · $it",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = LocalContentColor.current.copy(alpha = 0.7f),
+                    )
+                }
             }
         }
     }
 }
+
+/**
+ * Every chip in the row is built on this, at one fixed height, so the place chip and the
+ * summary chips line up exactly whatever they hold.
+ */
+@Composable
+private fun ChipBody(content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit) {
+    Row(
+        Modifier.height(ChipHeight).padding(horizontal = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        content = content,
+    )
+}
+
+private val ChipHeight = 36.dp
+private val ChipIconSize = 18.dp
 
 private val ChipRowHeight = 40.dp
 
@@ -464,17 +497,11 @@ private fun SummaryChips(
     LazyRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
-        contentPadding = PaddingValues(horizontal = 2.dp),
+        // No inset: the chips' edges line up with the tiles' below.
         modifier = Modifier.padding(vertical = 6.dp).height(ChipRowHeight),
     ) {
         // The home's name and its connection lead the row, so place and state read as one line.
-        item(key = "place") {
-            Row(Modifier.padding(start = 2.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(location ?: "Home", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Spacer(Modifier.width(8.dp))
-                ConnectionChip(connection, onRetry)
-            }
-        }
+        item(key = "place") { PlaceChip(location ?: "Home", connection, onRetry) }
         items(chips, key = { it.key }) { chip ->
             val interaction = remember { MutableInteractionSource() }
             val scheme = MaterialTheme.colorScheme
@@ -487,8 +514,8 @@ private fun SummaryChips(
                 interactionSource = interaction,
                 modifier = Modifier.animateItem().pressScale(interaction, 0.9f),
             ) {
-                Row(Modifier.padding(horizontal = 14.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(chip.icon, null, Modifier.size(18.dp))
+                ChipBody {
+                    Icon(chip.icon, null, Modifier.size(ChipIconSize))
                     Spacer(Modifier.width(8.dp))
                     AnimatedContent(chip.text, transitionSpec = { fadeIn(ExpressiveSprings.defaultEffects()) togetherWith fadeOut(ExpressiveSprings.fastEffects()) }, label = "chip") {
                         Text(it, style = MaterialTheme.typography.labelLarge)
