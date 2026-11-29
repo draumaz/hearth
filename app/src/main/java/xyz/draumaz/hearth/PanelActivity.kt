@@ -25,7 +25,7 @@ class PanelActivity : ComponentActivity() {
         setContent {
             val settings = vm.settings.collectAsStateWithLifecycle().value
             HearthTheme(dynamicColor = settings?.dynamicColor ?: true) {
-                HearthRoot(vm)
+                HearthRoot(vm, panel = true)
             }
         }
     }

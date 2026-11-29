@@ -71,9 +71,12 @@ private val Destinations = listOf(
     NavDestination(Tab.Settings, "Settings", Icons.Outlined.Settings, Icons.Rounded.Settings),
 )
 
-/** Signed out: the connect screen. Signed in: the app. The swap scales through. */
+/**
+ * Signed out: the connect screen. Signed in: the app. The swap scales through. [panel] is the
+ * Quick Settings "Home" panel: just the home page, no navigation pill.
+ */
 @Composable
-fun HearthRoot(vm: HearthViewModel) {
+fun HearthRoot(vm: HearthViewModel, panel: Boolean = false) {
     val credentials by vm.credentials.collectAsStateWithLifecycle()
     val ambient = vm.settings.collectAsStateWithLifecycle().value?.ambientMotion ?: true
     // The Surface sets onSurface as the content colour, so plain Text reads in both themes.
@@ -86,13 +89,13 @@ fun HearthRoot(vm: HearthViewModel) {
             },
             label = "signedIn",
         ) { signedIn ->
-            if (signedIn) MainShell(vm) else ConnectScreen(vm)
+            if (signedIn) MainShell(vm, panel) else ConnectScreen(vm)
         }
     } }
 }
 
 @Composable
-private fun MainShell(vm: HearthViewModel) {
+private fun MainShell(vm: HearthViewModel, panel: Boolean) {
     var tab by rememberSaveable { mutableStateOf(Tab.Home) }
     var sheetFor by rememberSaveable { mutableStateOf<String?>(null) }
     var camera by rememberSaveable { mutableStateOf<String?>(null) }
@@ -101,6 +104,7 @@ private fun MainShell(vm: HearthViewModel) {
     if (camera != null) lastCamera = camera
 
     val entities by vm.entities.collectAsStateWithLifecycle()
+    val context = androidx.compose.ui.platform.LocalContext.current
     val homeGrid = rememberLazyGridState()
     val devicesGrid = rememberLazyGridState()
     val settingsList = rememberLazyListState()
@@ -130,7 +134,8 @@ private fun MainShell(vm: HearthViewModel) {
     BackHandler(enabled = camera == null && tab != Tab.Home) { tab = Tab.Home }
 
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-    val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 64.dp + 20.dp
+    // Room for the pill, except in the panel, which has none.
+    val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + if (panel) 0.dp else 64.dp + 20.dp
 
     SharedTransitionLayout(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
         CompositionLocalProvider(LocalSharedScope provides this, LocalSpinPaused provides scrolling) {
@@ -151,7 +156,13 @@ private fun MainShell(vm: HearthViewModel) {
                             expandedCamera = camera,
                             onExpandCamera = { camera = it },
                             onOpen = { sheetFor = it },
-                            onBrowse = { tab = Tab.Devices },
+                            // The panel has no Devices tab to go to, so it opens the full app.
+                            onBrowse = {
+                                if (panel) context.startActivity(
+                                    android.content.Intent(context, xyz.draumaz.hearth.MainActivity::class.java)
+                                        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                                ) else tab = Tab.Devices
+                            },
                             bottomPadding = bottom,
                             topPadding = top,
                         )
@@ -183,7 +194,7 @@ private fun MainShell(vm: HearthViewModel) {
                 )
 
                 AnimatedVisibility(
-                    visible = camera == null,
+                    visible = camera == null && !panel,
                     enter = fadeIn(ExpressiveSprings.defaultEffects()) + scaleIn(ExpressiveSprings.bouncy(), 0.8f),
                     exit = fadeOut(ExpressiveSprings.fastEffects()) + scaleOut(ExpressiveSprings.fastSpatial(), 0.8f),
                     modifier = Modifier
