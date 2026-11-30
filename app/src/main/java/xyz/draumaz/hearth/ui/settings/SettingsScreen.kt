@@ -42,6 +42,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -177,8 +183,15 @@ fun SettingsScreen(vm: HearthViewModel, listState: LazyListState, topPadding: Dp
                 Text("Hearth", style = MaterialTheme.typography.titleMediumEmphasized)
                 Text("A native client for Home Assistant", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(6.dp))
+                val primary = MaterialTheme.colorScheme.primary
                 Text(
-                    listOfNotNull(version?.let { "Version $it" }, "by draumaz").joinToString(" · "),
+                    buildAnnotatedString {
+                        version?.let { append("Version $it · ") }
+                        append("by ")
+                        withLink(LinkAnnotation.Url(AuthorUrl, TextLinkStyles(SpanStyle(color = primary, fontWeight = FontWeight.SemiBold)))) {
+                            append("draumaz")
+                        }
+                    },
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -204,6 +217,7 @@ fun SettingsScreen(vm: HearthViewModel, listState: LazyListState, topPadding: Dp
 }
 
 private const val RepoUrl = "https://github.com/draumaz/hearth"
+private const val AuthorUrl = "https://github.com/draumaz"
 
 @Composable
 internal fun SectionTitle(text: String) {
