@@ -98,5 +98,7 @@ adb shell am start -n xyz.draumaz.hearth.debug/xyz.draumaz.hearth.MainActivity
   Use the vocabulary rather than raw `HapticFeedbackType`s so the feel stays consistent.
 - The navigation pill (`ui/components/NavPill.kt`) is Sustenance's, adapted from Kestrel's floating
   nav (MIT: keep the notice above `KestrelNavButton`). Glass (`Glass.kt`) is shared with
-  Sustenance/Lexeme/Nickel: frosted on Android 17 QPR2, solid elsewhere.
+  Sustenance/Lexeme/Nickel: frosted on Android 17 QPR2, solid elsewhere. A bottom sheet has its
+  own window, where glass has nothing to blur: the control sheet is a see-through tint, and the
+  app draws a glass pane under it (`SheetBackdrop`), so only what the sheet covers frosts.
 - Comments explain *why*. Rethrow `CancellationException` before any generic catch.

@@ -61,6 +61,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
@@ -69,6 +70,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -104,6 +106,12 @@ import xyz.draumaz.hearth.ha.EntityState
 import xyz.draumaz.hearth.ui.HearthViewModel
 import xyz.draumaz.hearth.ui.components.BulbIcon
 import xyz.draumaz.hearth.ui.components.ExpressiveSprings
+import xyz.draumaz.hearth.ui.components.GlassDefaults
+import xyz.draumaz.hearth.ui.components.GlassSupported
+import xyz.draumaz.hearth.ui.components.LocalSheetBackdrop
+import xyz.draumaz.hearth.ui.components.sheetContentFor
+import xyz.draumaz.hearth.ui.components.sheetHandleFor
+import xyz.draumaz.hearth.ui.components.glassContainer
 import xyz.draumaz.hearth.ui.components.formatNumber
 import xyz.draumaz.hearth.ui.components.icon
 import xyz.draumaz.hearth.ui.components.lockSwing
@@ -124,12 +132,25 @@ import xyz.draumaz.hearth.ui.theme.HearthTheme
  */
 internal val LocalCompactControls = staticCompositionLocalOf { false }
 
-/** A device's controls for [entityId] in a bottom sheet, following its live state while open. */
+/**
+ * A device's controls for [entityId] in a bottom sheet, following its live state while open.
+ * On Android 17 QPR2 it's the nav pill's frosted glass: only what's under the sheet frosts
+ * (see [SheetBackdrop]); the rest of the app stays sharp under the scrim.
+ */
 @Composable
 fun ControlSheet(entityId: String, vm: HearthViewModel, onDismiss: () -> Unit) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
-        ControlContent(entityId, vm, Modifier.padding(bottom = 24.dp).windowInsetsPadding(WindowInsets.navigationBars))
+    val backdrop = LocalSheetBackdrop.current?.takeIf { GlassSupported }
+    if (backdrop != null) DisposableEffect(backdrop) { onDispose { backdrop.clear() } }
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = if (backdrop != null) glassContainer().copy(alpha = GlassDefaults.CardTint) else BottomSheetDefaults.ContainerColor,
+        dragHandle = { Box(Modifier.sheetHandleFor(backdrop)) { BottomSheetDefaults.DragHandle() } },
+    ) {
+        Box(Modifier.fillMaxWidth().sheetContentFor(backdrop)) {
+            ControlContent(entityId, vm, Modifier.padding(bottom = 24.dp).windowInsetsPadding(WindowInsets.navigationBars))
+        }
     }
 }
 

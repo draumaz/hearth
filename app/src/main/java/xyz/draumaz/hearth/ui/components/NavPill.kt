@@ -37,7 +37,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -79,10 +78,9 @@ fun <T> NavPill(
     onLongHold: ((T) -> Unit)? = null,
 ) {
     val cs = MaterialTheme.colorScheme
-    val dark = cs.surface.luminance() < 0.5f
     val haptic = LocalHapticFeedback.current
     val dragTargets = remember { NavDragTargets<T>() }
-    val navContainer = if (dark) cs.surfaceContainerHigh else cs.surfaceContainer
+    val navContainer = glassContainer()
     Surface(
         modifier = modifier
             .height(NavHeight)

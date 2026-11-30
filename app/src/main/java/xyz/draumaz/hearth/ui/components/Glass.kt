@@ -6,6 +6,18 @@ import android.graphics.RenderEffect
 import android.graphics.RenderNode
 import android.graphics.Shader
 import android.os.Build
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionOnScreen
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -15,6 +27,7 @@ import androidx.compose.ui.graphics.asAndroidPath
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.draw
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.node.DrawModifierNode
 import androidx.compose.ui.node.ModifierNodeElement
@@ -81,6 +94,83 @@ fun Modifier.glassIfSupported(shape: Shape, tint: Color): Modifier =
 
 /** The container colour for a card wearing [glassIfSupported]: clear under glass, [solid] without. */
 fun glassOr(solid: Color): Color = if (GlassSupported) Color.Transparent else solid
+
+/**
+ * The navigation pill's container, which glass surfaces tint with so they read as one material:
+ * a step up from the surface in the dark, where the plain container would vanish into it.
+ */
+@Composable
+fun glassContainer(): Color {
+    val cs = MaterialTheme.colorScheme
+    return if (cs.surface.luminance() < 0.5f) cs.surfaceContainerHigh else cs.surfaceContainer
+}
+
+/**
+ * Where a glass bottom sheet's top edge is on screen, so the app can frost just the part of
+ * itself under the sheet ([SheetBackdropPane]). A sheet lives in a window of its own, where
+ * [glass]'s backdrop pass has nothing of the app's to blur, and the system's blur-behind
+ * frosts the whole screen. So the sheet stays a see-through tint and the app draws the frosted
+ * pane beneath it, following it as it slides. Null where no pane is drawn: sheets there stay solid.
+ */
+class SheetBackdrop {
+    /** The sheet's left, top and right on screen (its bottom is the screen's); null while none is up. */
+    internal val edge = mutableStateOf<Rect?>(null)
+
+    internal fun onHandle(y: Float) { top = y; publish() }
+    internal fun onContent(x: Float, width: Int) { left = x; right = x + width; publish() }
+
+    /** The sheet has gone. */
+    fun clear() {
+        top = Float.NaN
+        edge.value = null
+    }
+
+    private var top = Float.NaN
+    private var left = Float.NaN
+    private var right = Float.NaN
+
+    private fun publish() {
+        if (!top.isNaN() && !left.isNaN()) edge.value = Rect(left, top, right, Float.POSITIVE_INFINITY)
+    }
+}
+
+val LocalSheetBackdrop = staticCompositionLocalOf<SheetBackdrop?> { null }
+
+/** On a glass sheet's drag handle: its top is the sheet's. Nothing when [backdrop] is null. */
+fun Modifier.sheetHandleFor(backdrop: SheetBackdrop?): Modifier =
+    if (backdrop == null) this else onGloballyPositioned { backdrop.onHandle(it.positionOnScreen().y) }
+
+/** On a full-width box around a glass sheet's content: it gives the sheet's sides. */
+fun Modifier.sheetContentFor(backdrop: SheetBackdrop?): Modifier =
+    if (backdrop == null) this else onGloballyPositioned { backdrop.onContent(it.positionOnScreen().x, it.size.width) }
+
+/**
+ * The frosted pane under a glass sheet: the nav pill's blur over whatever the app drew before it,
+ * shaped like the sheet and placed where [backdrop] says it is. Draw it last, over everything the
+ * sheet can cover. Position and size are read in layout only, so following a slide or a drag
+ * never recomposes.
+ */
+@Composable
+fun SheetBackdropPane(backdrop: SheetBackdrop, shape: Shape) {
+    val origin = remember { floatArrayOf(0f, 0f) }
+    Box(Modifier.fillMaxSize().onGloballyPositioned { val p = it.positionOnScreen(); origin[0] = p.x; origin[1] = p.y }) {
+        Box(
+            Modifier
+                .layout { measurable, constraints ->
+                    val e = backdrop.edge.value
+                    if (e == null) return@layout layout(0, 0) {}
+                    val x = (e.left - origin[0]).roundToInt()
+                    val y = (e.top - origin[1]).roundToInt()
+                    val w = (e.right - e.left).roundToInt().coerceAtLeast(0)
+                    val h = (constraints.maxHeight - y).coerceAtLeast(0)
+                    val placeable = measurable.measure(Constraints.fixed(w, h))
+                    layout(w, h) { placeable.place(x, y) }
+                }
+                // The sheet itself carries the tint; this is only the blur under it.
+                .glass(shape, tint = Color.Transparent),
+        )
+    }
+}
 
 private data class GlassElement(
     val shape: Shape,

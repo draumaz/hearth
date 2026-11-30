@@ -23,6 +23,10 @@ import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material3.Text
 import androidx.compose.ui.unit.Dp
 import xyz.draumaz.hearth.ui.components.HearthMark
+import xyz.draumaz.hearth.ui.components.GlassSupported
+import xyz.draumaz.hearth.ui.components.LocalSheetBackdrop
+import xyz.draumaz.hearth.ui.components.SheetBackdrop
+import xyz.draumaz.hearth.ui.components.SheetBackdropPane
 import xyz.draumaz.hearth.ui.components.PaneSplit
 import xyz.draumaz.hearth.ui.components.Panes
 import xyz.draumaz.hearth.ui.components.rememberPaneSplit
@@ -46,6 +50,7 @@ import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.rounded.Devices
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -125,6 +130,8 @@ private fun MainShell(vm: HearthViewModel, panel: Boolean) {
     val devicesGrid = rememberLazyGridState()
     val settingsList = rememberLazyListState()
     val snackbar = remember { SnackbarHostState() }
+    // Where the control sheet is, so the app can frost what's under it (see SheetBackdrop).
+    val sheetBackdrop = remember { SheetBackdrop() }
 
     // Idle spins hold still while anything scrolls (see LocalSpinPaused).
     val scrolling = remember {
@@ -265,11 +272,18 @@ private fun MainShell(vm: HearthViewModel, panel: Boolean) {
                         Box(Modifier.fillMaxSize().background(Color.Black))
                     }
                 }
+
+                // Last, so it frosts everything the sheet can cover.
+                if (GlassSupported && sheetFor != null && !controlsInPane) {
+                    SheetBackdropPane(sheetBackdrop, BottomSheetDefaults.ExpandedShape)
+                }
             }
         }
     }
 
-    if (!controlsInPane) sheetFor?.let { id -> ControlSheet(id, vm, onDismiss = { sheetFor = null }) }
+    if (!controlsInPane) sheetFor?.let { id ->
+        CompositionLocalProvider(LocalSheetBackdrop provides sheetBackdrop) { ControlSheet(id, vm, onDismiss = { sheetFor = null }) }
+    }
 
     // A Quick Settings tile's entity, chosen from Settings or from the unbound tile itself.
     vm.tilePick.collectAsStateWithLifecycle().value?.let { slot ->
