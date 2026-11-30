@@ -22,3 +22,5 @@ dependencyResolutionManagement {
 
 rootProject.name = "Hearth"
 include(":app")
+include(":shared")
+include(":wear")

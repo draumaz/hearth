@@ -1,0 +1,222 @@
+package xyz.draumaz.hearth.watch
+
+import android.util.Log
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
+import xyz.draumaz.hearth.HearthApp
+import xyz.draumaz.hearth.ha.ConnectionState
+import xyz.draumaz.hearth.shared.CameraFrameMeta
+import xyz.draumaz.hearth.shared.CameraFrameRequest
+import xyz.draumaz.hearth.shared.DataLayerPaths
+import xyz.draumaz.hearth.shared.EntityActionRequest
+import xyz.draumaz.hearth.shared.EntityStatesSnapshot
+import xyz.draumaz.hearth.shared.HaEntityState
+import xyz.draumaz.hearth.shared.HaServiceMapper
+import xyz.draumaz.hearth.shared.WatchConfig
+import xyz.draumaz.hearth.shared.WatchJson
+
+/**
+ * The phone's half of Hearth on the watch. The watch has no network access of its own: it asks
+ * the phone over the Wearable Data Layer, and the phone answers from its own Home Assistant
+ * session, so a server reachable only through the phone's VPN (Tailscale and the like) works
+ * on the wrist too.
+ *
+ * - Its config (which buttons, which camera) follows the phone's settings, pushed as it changes.
+ * - A watch request opens the session (as the Quick Settings panel does) for a short window,
+ *   during which every change to the watch's entities is pushed as it happens; the tile stays
+ *   live while it's being looked at, then the phone lets go.
+ * - Taps go through the same optimistic `call()` as the app, so the phone shows them too.
+ */
+@OptIn(FlowPreview::class)
+class WatchBridge(private val app: HearthApp) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val link by lazy { WatchLink(app) }
+    private val ha get() = app.ha
+
+    private var lastConfig: WatchConfig? = null
+    private val configLock = Mutex()
+
+    private var release: (() -> Unit)? = null
+    private var windowJob: Job? = null
+    private val windowLock = Mutex()
+
+    /** Starts following the phone's settings for the watch's config. Called once, at app start. */
+    fun start() {
+        scope.launch {
+            combine(ha.credentials, app.settings.settings, ha.entities) { creds, settings, entities ->
+                watchConfigOf(creds != null, settings, entities)
+            }
+                .distinctUntilChanged()
+                .debounce(400)
+                .collect { pushConfig(it) }
+        }
+    }
+
+    fun onMessage(path: String, data: ByteArray, sourceNodeId: String) {
+        scope.launch {
+            try {
+                when (path) {
+                    DataLayerPaths.CMD_PING -> {
+                        link.sendPong(sourceNodeId)
+                        currentConfig()?.let { pushConfig(it, force = true) }
+                    }
+                    DataLayerPaths.CMD_REFRESH_STATES -> {
+                        if (goLive()) pushStates() else pushStates(error = notReady())
+                    }
+                    DataLayerPaths.CMD_ENTITY_ACTION -> act(data.toString(Charsets.UTF_8))
+                    DataLayerPaths.CMD_REQUEST_CAMERA_FRAME -> frame(data.toString(Charsets.UTF_8), sourceNodeId)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                Log.w(TAG, "Watch request $path failed", e)
+            }
+        }
+    }
+
+    private suspend fun currentConfig(): WatchConfig? {
+        val settings = app.settings.settings.first()
+        return watchConfigOf(ha.credentials.value != null, settings, ha.entities.value)
+    }
+
+    private suspend fun pushConfig(config: WatchConfig, force: Boolean = false) = configLock.withLock {
+        if (!force && config == lastConfig) return@withLock
+        link.pushConfig(config.copy(updatedAtEpochMs = System.currentTimeMillis()))
+            .onSuccess { lastConfig = config }
+            .onFailure { Log.w(TAG, "Config push failed", it) }
+    }
+
+    /**
+     * Opens (or extends) a live window: holds the Home Assistant session and pushes the watch's
+     * states whenever they change, until [LiveWindowMs] passes without another request. Returns
+     * whether the session is connected (waiting briefly for it if it was closed).
+     */
+    private suspend fun goLive(): Boolean {
+        if (ha.credentials.value == null) return false
+        windowLock.withLock {
+            if (release == null) release = ha.hold()
+            windowJob?.cancel()
+            windowJob = scope.launch {
+                val follow = launch {
+                    ha.entities
+                        .map { entities ->
+                            val ids = watchEntityIds(app.settings.settings.first())
+                            ids.map { id -> entities[id]?.let { it.entityId to it.state } }
+                        }
+                        .distinctUntilChanged()
+                        .debounce(120)
+                        .collect { pushStates() }
+                }
+                delay(LiveWindowMs)
+                follow.cancel()
+                windowLock.withLock {
+                    release?.invoke()
+                    release = null
+                }
+            }
+        }
+        return withTimeoutOrNull(ConnectTimeoutMs) {
+            ha.connection.first { it is ConnectionState.Connected || (it is ConnectionState.Failed && it.authFailed) }
+        } is ConnectionState.Connected
+    }
+
+    private fun notReady(): String = when {
+        ha.credentials.value == null -> "Sign in to Hearth on your phone"
+        else -> (ha.connection.value as? ConnectionState.Failed)?.message ?: "Couldn't reach Home Assistant"
+    }
+
+    private suspend fun pushStates(error: String? = null) {
+        val entities = ha.entities.value
+        val ids = watchEntityIds(app.settings.settings.first())
+        val snapshot = EntityStatesSnapshot(
+            // With no session, an error-only snapshot: the watch keeps what it had and says why.
+            states = if (error != null && ha.connection.value !is ConnectionState.Connected) emptyList()
+            else ids.mapNotNull { id ->
+                entities[id]?.let { HaEntityState(it.entityId, it.state, it.name, it.domain, epochMs(it.lastUpdated)) }
+            },
+            updatedAtEpochMs = System.currentTimeMillis(),
+            error = error,
+        )
+        link.pushEntityStates(snapshot).onFailure { Log.w(TAG, "State push failed", it) }
+    }
+
+    private suspend fun act(json: String) {
+        val request = runCatching { WatchJson.decodeFromString<EntityActionRequest>(json) }.getOrNull() ?: return
+        if (!goLive()) {
+            pushStates(error = notReady())
+            return
+        }
+        // Resolve against the phone's live state rather than the watch's (possibly stale) copy.
+        val live = ha.entities.value[request.entityId]
+        val call = HaServiceMapper.resolveAction(request.copy(currentState = live?.state ?: request.currentState))
+        val predicted = when (call.service) {
+            "turn_on" -> "on"
+            "turn_off" -> "off"
+            "lock" -> "locking"
+            "unlock" -> "unlocking"
+            "open_cover" -> "opening"
+            "close_cover" -> "closing"
+            else -> null
+        }
+        val result = ha.call(
+            call.domain, call.service, listOf(request.entityId),
+            predict = predicted?.takeIf { live?.domain != "button" }?.let { s -> { e -> e.copy(state = s) } },
+        )
+        // Success shows up through the live window; a failure is reported with the real states.
+        result.exceptionOrNull()?.let { pushStates(error = it.message ?: "Home Assistant refused that") }
+    }
+
+    private suspend fun frame(json: String, sourceNodeId: String) {
+        val request = runCatching { json.takeIf { it.isNotBlank() }?.let { WatchJson.decodeFromString<CameraFrameRequest>(it) } }.getOrNull()
+        val config = currentConfig()
+        val entityId = request?.entityId?.takeIf { it.isNotBlank() } ?: config?.cameraEntityId
+        val maxWidth = request?.maxWidthPx ?: config?.cameraQuality?.maxWidthPx ?: 400
+        val quality = request?.jpegQuality ?: config?.cameraQuality?.jpegQuality ?: 72
+        val fast = request?.preferFastMessage ?: false
+        fun failed(message: String) = CameraFrameMeta(entityId.orEmpty(), System.currentTimeMillis(), error = message)
+
+        if (ha.credentials.value == null || entityId.isNullOrBlank()) {
+            link.pushCameraFrame(null, failed(if (ha.credentials.value == null) "Sign in on your phone" else "No camera picked"), sourceNodeId, fast)
+            return
+        }
+        // Server-scaled to twice the target, so the phone's downscale has little left to do.
+        ha.cameraBytes(entityId, maxWidth * 2).fold(
+            onSuccess = { raw ->
+                val processed = runCatching { WatchFrames.processForWatch(raw, maxWidth, quality) }.getOrElse {
+                    link.pushCameraFrame(null, failed("Couldn't read the camera's picture"), sourceNodeId, fast)
+                    return
+                }
+                val meta = CameraFrameMeta(
+                    entityId = entityId,
+                    timestampEpochMs = System.currentTimeMillis(),
+                    width = processed.width,
+                    height = processed.height,
+                    sizeBytes = processed.jpegBytes.size,
+                )
+                link.pushCameraFrame(processed.jpegBytes, meta, sourceNodeId, fast)
+            },
+            onFailure = { link.pushCameraFrame(null, failed(it.message ?: "Camera unreachable"), sourceNodeId, fast) },
+        )
+    }
+
+    private companion object {
+        const val TAG = "WatchBridge"
+        /** How long a watch request keeps the session open and the tile live. */
+        const val LiveWindowMs = 45_000L
+        const val ConnectTimeoutMs = 12_000L
+    }
+}

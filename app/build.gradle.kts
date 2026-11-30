@@ -83,6 +83,7 @@ kotlin {
 }
 
 dependencies {
+    implementation(project(":shared"))
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.runtime.compose)
@@ -104,6 +105,7 @@ dependencies {
     // Flow <-> java.util.concurrent.Flow.Publisher, for the device controls service.
     implementation(libs.kotlinx.coroutines.jdk9)
     implementation(libs.play.services.code.scanner)
+    implementation(libs.play.services.wearable)
 
     testImplementation(libs.junit)
 }

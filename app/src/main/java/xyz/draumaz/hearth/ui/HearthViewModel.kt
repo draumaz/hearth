@@ -253,6 +253,10 @@ class HearthViewModel(private val app: HearthApp) : ViewModel() {
     fun setPinned(ids: List<String>) = viewModelScope.launch { store.setPinned(ids) }
     fun setCameras(ids: List<String>?) = viewModelScope.launch { store.setCameras(ids) }
     fun setCameraName(id: String, name: String?) = viewModelScope.launch { store.setCameraName(id, name) }
+    fun setWatchEntities(ids: List<String>?) = viewModelScope.launch { store.setWatchEntities(ids) }
+    fun setWatchCamera(id: String?) = viewModelScope.launch { store.setWatchCamera(id) }
+    fun setWatchCameraRefresh(sec: Int) = viewModelScope.launch { store.setWatchCameraRefresh(sec) }
+    fun setWatchCameraQuality(preset: String) = viewModelScope.launch { store.setWatchCameraQuality(preset) }
     fun setCameraRefresh(sec: Int) = viewModelScope.launch { store.setCameraRefresh(sec) }
     fun setAmbientMotion(on: Boolean) = viewModelScope.launch { store.setAmbientMotion(on) }
     fun setDynamicColor(on: Boolean) = viewModelScope.launch { store.setDynamicColor(on) }

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <!-- Read by Google Play Services: tells the watch app this phone can relay for it. -->
+    <string-array name="android_wear_capabilities" tools:ignore="UnusedResources">
+        <item>hearth_phone_relay</item>
+    </string-array>
+</resources>

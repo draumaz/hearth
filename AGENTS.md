@@ -1,15 +1,18 @@
 # AGENTS.md — Hearth
 
 A native Android client for Home Assistant: Kotlin, Jetpack Compose, Material 3 Expressive.
-Single `:app` module, package `xyz.draumaz.hearth`. Connects with a long-lived access token over
+`:app` (the phone, package `xyz.draumaz.hearth`), `:wear` (Wear OS tiles) and `:shared` (the
+watch <-> phone protocol, plain Kotlin). Connects with a long-lived access token over
 Home Assistant's WebSocket API; no WebView anywhere. GPL-3.0-or-later (the nav pill keeps
 Kestrel's MIT notice, which is GPL-compatible).
 
 ## Commands and verification
 
 ```bash
-./gradlew :app:assembleDebug :app:lintDebug :app:testDebugUnitTest
+./gradlew :app:assembleDebug :app:lintDebug :app:testDebugUnitTest :shared:test
+./gradlew :wear:assembleDebug :wear:lintDebug
 adb install -r app/build/outputs/apk/debug/app-debug.apk
+adb -s <watch> install -r wear/build/outputs/apk/debug/wear-debug.apk
 adb shell am start -n xyz.draumaz.hearth.debug/xyz.draumaz.hearth.MainActivity
 ```
 
@@ -50,6 +53,23 @@ adb shell am start -n xyz.draumaz.hearth.debug/xyz.draumaz.hearth.MainActivity
   wherever a camera is shown on Home.
 - `ui/HearthRoot` — connect screen vs. shell; tabs in an `AnimatedContent`, the nav pill, the
   control sheet, and the full-screen camera (shared bounds from the hero card).
+
+## Wear OS (ported from WristBridge, which Hearth replaces)
+
+- `:wear` has **no INTERNET permission, on purpose**: it never talks to Home Assistant. Every
+  request goes to the phone over the Wearable Data Layer (`MessageClient` commands under
+  `/hearth/v1/cmd/`, `DataClient` items for config, states and camera frames), and the phone
+  answers through its own network, so a server reachable only over the phone's VPN (Tailscale)
+  works on the wrist. Keep it that way.
+- Both apps share an applicationId (`xyz.draumaz.hearth`, `.debug` for debug) and must be signed
+  with the same key, or the Data Layer won't pair them.
+- Phone side: `watch/WatchRelayService` (wakes for the watch's messages) hands off to the
+  process-wide `watch/WatchBridge`. That pushes `WatchConfig` as settings change, and per request
+  holds the HA session for a 45 s live window, pushing the watch's states as they change. Taps use
+  the app's optimistic `call()`; camera frames are server-scaled, then downscaled and recompressed
+  (`WatchFrames`) to fit Bluetooth.
+- Settings → Watch picks the controls tile's buttons (default: the first controllable
+  favourites), the camera tile's camera (default: the first on Home), picture size and refresh.
 
 ## UI conventions
 

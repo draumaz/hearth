@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Hearth</string>
+    <string name="tile_controls_label">Hearth controls</string>
+    <string name="tile_controls_desc">Your Home Assistant switches and buttons, through your phone</string>
+    <string name="tile_camera_label">Hearth camera</string>
+    <string name="tile_camera_desc">A Home Assistant camera, through your phone</string>
+</resources>

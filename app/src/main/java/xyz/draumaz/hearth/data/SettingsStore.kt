@@ -23,6 +23,13 @@ data class Settings(
     val dynamicColor: Boolean = true,
     /** Display names the user gave cameras ("Apartment" for "Tapo C200 SD Stream (Direct)"). */
     val cameraNames: Map<String, String> = emptyMap(),
+    /** The watch's controls tile, in order (at most 6). Null: the first controllable favourites. */
+    val watchEntities: List<String>? = null,
+    /** The watch's camera tile. Null: the first camera on Home. */
+    val watchCamera: String? = null,
+    val watchCameraRefreshSec: Int = 5,
+    /** A [xyz.draumaz.hearth.shared.CameraQualityPreset] name. */
+    val watchCameraQuality: String = "BALANCED",
 )
 
 private val Context.dataStore by preferencesDataStore("hearth_settings")
@@ -40,6 +47,10 @@ class SettingsStore(context: Context) {
             cameraNames = p[CAMERA_NAMES].orEmpty().lineSequence().mapNotNull { line ->
                 line.split(TAB, limit = 2).takeIf { it.size == 2 && it[1].isNotBlank() }?.let { it[0] to it[1] }
             }.toMap(),
+            watchEntities = p[WATCH_ENTITIES]?.split(SEP)?.filter { it.isNotBlank() },
+            watchCamera = p[WATCH_CAMERA],
+            watchCameraRefreshSec = p[WATCH_REFRESH] ?: 5,
+            watchCameraQuality = p[WATCH_QUALITY] ?: "BALANCED",
         )
     }.distinctUntilChanged()
 
@@ -56,6 +67,14 @@ class SettingsStore(context: Context) {
         if (!clean.isNullOrEmpty()) names += "$id$TAB$clean"
         if (names.isEmpty()) p.remove(CAMERA_NAMES) else p[CAMERA_NAMES] = names.joinToString(SEP)
     }
+    suspend fun setWatchEntities(ids: List<String>?) = store.edit {
+        if (ids == null) it.remove(WATCH_ENTITIES) else it[WATCH_ENTITIES] = ids.joinToString(SEP)
+    }
+    suspend fun setWatchCamera(id: String?) = store.edit {
+        if (id == null) it.remove(WATCH_CAMERA) else it[WATCH_CAMERA] = id
+    }
+    suspend fun setWatchCameraRefresh(sec: Int) = store.edit { it[WATCH_REFRESH] = sec }
+    suspend fun setWatchCameraQuality(preset: String) = store.edit { it[WATCH_QUALITY] = preset }
     suspend fun setCameraRefresh(sec: Int) = store.edit { it[CAMERA_REFRESH] = sec }
     suspend fun setAmbientMotion(on: Boolean) = store.edit { it[AMBIENT] = on }
     suspend fun setDynamicColor(on: Boolean) = store.edit { it[DYNAMIC] = on }
@@ -70,5 +89,9 @@ class SettingsStore(context: Context) {
         val AMBIENT = booleanPreferencesKey("ambient_motion")
         val DYNAMIC = booleanPreferencesKey("dynamic_color")
         val CAMERA_NAMES = stringPreferencesKey("camera_names")
+        val WATCH_ENTITIES = stringPreferencesKey("watch_entities")
+        val WATCH_CAMERA = stringPreferencesKey("watch_camera")
+        val WATCH_REFRESH = intPreferencesKey("watch_camera_refresh_sec")
+        val WATCH_QUALITY = stringPreferencesKey("watch_camera_quality")
     }
 }

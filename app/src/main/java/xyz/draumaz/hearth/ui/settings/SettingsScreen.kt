@@ -146,6 +146,8 @@ fun SettingsScreen(vm: HearthViewModel, listState: LazyListState, topPadding: Dp
             }
         }
 
+        watchSection(vm, s, entities, registry.hidden)
+
         item { SectionTitle("Feel") }
         item {
             SwitchRow("Ambient motion", s.ambientMotion, subtitle = "Active tiles turn slowly, and fans spin with their speed") {
@@ -182,19 +184,19 @@ fun SettingsScreen(vm: HearthViewModel, listState: LazyListState, topPadding: Dp
 }
 
 @Composable
-private fun SectionTitle(text: String) {
+internal fun SectionTitle(text: String) {
     Text(text, style = MaterialTheme.typography.titleMediumEmphasized, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 8.dp, top = 16.dp))
 }
 
 @Composable
-private fun Card(content: @Composable () -> Unit) {
+internal fun Card(content: @Composable () -> Unit) {
     Surface(shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(20.dp)) { content() }
     }
 }
 
 @Composable
-private fun SwitchRow(
+internal fun SwitchRow(
     title: String,
     checked: Boolean,
     subtitle: String? = null,

@@ -7,6 +7,7 @@ import kotlinx.coroutines.SupervisorJob
 import xyz.draumaz.hearth.data.CredentialStore
 import xyz.draumaz.hearth.data.SettingsStore
 import xyz.draumaz.hearth.ha.HaRepository
+import xyz.draumaz.hearth.watch.WatchBridge
 
 /** The app's dependency container: hand-built singletons, no DI framework. */
 class HearthApp : Application() {
@@ -14,9 +15,11 @@ class HearthApp : Application() {
     val credentials by lazy { CredentialStore(this) }
     val settings by lazy { SettingsStore(this) }
     val ha by lazy { HaRepository(this, credentials, appScope) }
+    val watch by lazy { WatchBridge(this) }
 
     override fun onCreate() {
         super.onCreate()
         ha.bindToProcessLifecycle()
+        watch.start()
     }
 }

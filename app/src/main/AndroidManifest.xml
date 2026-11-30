@@ -46,6 +46,19 @@
 
         <!-- Hearth in Android's device controls (the Quick Settings "Home" tile). On 14+ the panel
              above takes over; before that, the service's own controls are shown. -->
+        <!-- The watch's requests (Hearth on Wear OS has no network of its own). -->
+        <service
+            android:name=".watch.WatchRelayService"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.google.android.gms.wearable.MESSAGE_RECEIVED" />
+                <data
+                    android:host="*"
+                    android:pathPrefix="/hearth/v1/cmd/"
+                    android:scheme="wear" />
+            </intent-filter>
+        </service>
+
         <service
             android:name=".controls.HearthControlsService"
             android:exported="true"

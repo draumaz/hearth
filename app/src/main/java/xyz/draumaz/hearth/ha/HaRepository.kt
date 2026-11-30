@@ -393,6 +393,22 @@ class HaRepository(
         fetchBitmap(url, creds.token, width)
     }
 
+    /** One still from [entityId] as the encoded bytes Home Assistant sent, for relaying on. */
+    suspend fun cameraBytes(entityId: String, width: Int): Result<ByteArray> = withContext(Dispatchers.IO) {
+        val creds = _credentials.value ?: return@withContext Result.failure(IOException("Not signed in"))
+        try {
+            val request = Request.Builder()
+                .url("${creds.baseUrl}/api/camera_proxy/$entityId?width=$width")
+                .header("Authorization", "Bearer ${creds.token}")
+                .build()
+            http.newCall(request).execute().use { r ->
+                if (r.isSuccessful) Result.success(r.body.bytes()) else Result.failure(IOException("Camera HTTP ${r.code}"))
+            }
+        } catch (e: IOException) {
+            Result.failure(IOException(friendly(e)))
+        }
+    }
+
     /**
      * Live MJPEG from Home Assistant's camera proxy stream, as decoded frames. Frames the
      * decoder can't keep up with are dropped, never queued, so the picture stays current.
