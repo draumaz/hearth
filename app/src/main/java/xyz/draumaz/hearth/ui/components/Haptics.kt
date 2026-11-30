@@ -26,7 +26,10 @@ import androidx.compose.ui.platform.LocalView
  * - [toggle]: a tile switching, a crisper click for on than for off.
  * - [notch]: a slider settling into a detent (25, 50, 75 %): a firm, crisp click.
  * - [thud]: hitting the end of a slider's travel.
- * - [rise]: a long press opening controls, swelling up under the finger.
+ * - [press]: holding an entity tile to open its controls: the nav pill's tap, so the two
+ *   read as the same kind of "go there".
+ * - [rise]: a long press picking up a tile to move or opening a camera's menu, swelling up
+ *   under the finger.
  * - [spin]: a scene or script firing, a little whirl.
  * - [reject]: an action Home Assistant refused.
  */
@@ -109,6 +112,7 @@ class Haptics internal constructor(private val view: View, private val compose: 
     fun reject() = compose.performHapticFeedback(HapticFeedbackType.Reject)
     fun notch() = play(notchEffect, HapticFeedbackType.Confirm)
     fun thud() = play(thudEffect, HapticFeedbackType.LongPress)
+    fun press() = compose.performHapticFeedback(HapticFeedbackType.KeyboardTap)
     fun rise() = play(riseEffect, HapticFeedbackType.LongPress)
     fun spin() = play(spinEffect, HapticFeedbackType.Confirm)
 }

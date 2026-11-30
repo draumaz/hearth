@@ -316,7 +316,7 @@ fun EntityTile(
                             Gesture.LongPress -> {
                                 pressed = false
                                 currentEntity?.let { e ->
-                                    haptics.rise()
+                                    haptics.press()
                                     bump(0f, 1.06f)
                                     onOpen(e)
                                 }
