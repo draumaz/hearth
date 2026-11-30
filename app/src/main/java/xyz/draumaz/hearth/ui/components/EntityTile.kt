@@ -13,6 +13,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.horizontalDrag
@@ -68,6 +69,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.graphics.shapes.Morph
 import kotlin.math.abs
@@ -120,6 +122,8 @@ fun EntityTile(
     onScrub: ((EntityState, Float, Boolean) -> Unit)?,
     modifier: Modifier = Modifier,
     editing: Boolean = false,
+    selected: Boolean = false,
+    minHeight: Dp = 84.dp,
 ) {
     val scheme = MaterialTheme.colorScheme
     val dark = HearthTheme.dark
@@ -265,6 +269,8 @@ fun EntityTile(
             }
             .clip(RoundedCornerShape(corner))
             .background(container)
+            // Outlines the tile whose controls are open in the pane beside (wide windows).
+            .then(selectionBorder(selected, content)?.let { Modifier.border(it, RoundedCornerShape(corner)) } ?: Modifier)
             .drawBehind {
                 // The level fill: brightness or fan speed, left to right.
                 if (canScrub && level > 0.001f) {
@@ -388,7 +394,7 @@ fun EntityTile(
                     customActions = listOf(CustomAccessibilityAction(if (entity.kind == EntityKind.Activate) "Run" else "Toggle") { tap(); true })
                 }
             }
-            .heightIn(min = 84.dp)
+            .heightIn(min = minHeight)
             .padding(14.dp),
         contentAlignment = Alignment.CenterStart,
     ) {

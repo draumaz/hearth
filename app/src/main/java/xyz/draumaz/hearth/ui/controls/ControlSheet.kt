@@ -19,6 +19,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -34,6 +36,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
@@ -54,6 +57,7 @@ import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
@@ -63,6 +67,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -112,56 +118,94 @@ import xyz.draumaz.hearth.ui.components.stateLabel
 import xyz.draumaz.hearth.ui.components.tileColors
 import xyz.draumaz.hearth.ui.theme.HearthTheme
 
-/** A long press's controls for [entityId], following its live state while open. */
+/**
+ * Controls laid out to fit beside other content (Home's inline card on a wide window): shorter
+ * sliders and toggles, a smaller readout, tighter spacing. The same controls, just less height.
+ */
+internal val LocalCompactControls = staticCompositionLocalOf { false }
+
+/** A device's controls for [entityId] in a bottom sheet, following its live state while open. */
 @Composable
 fun ControlSheet(entityId: String, vm: HearthViewModel, onDismiss: () -> Unit) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
+        ControlContent(entityId, vm, Modifier.padding(bottom = 24.dp).windowInsetsPadding(WindowInsets.navigationBars))
+    }
+}
+
+/**
+ * A device's controls on a card, for wide windows and unfolded foldables: filling the pane
+ * beside the list, or [inline] in a list (Home's, under the favourites, so the camera stays up),
+ * as tall as its content. A close button stands where the sheet would have its handle.
+ */
+@Composable
+fun ControlPane(entityId: String, vm: HearthViewModel, onClose: () -> Unit, modifier: Modifier = Modifier, inline: Boolean = false) {
+    val haptics = rememberHaptics()
+    Surface(
+        shape = RoundedCornerShape(32.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        modifier = if (inline) modifier.fillMaxWidth() else modifier.fillMaxSize(),
+    ) {
+        Box(contentAlignment = Alignment.TopCenter) {
+            // Laid out for a phone's width: kept to about that, centred, on a wide pane.
+            Box(Modifier.widthIn(max = 560.dp)) {
+                CompositionLocalProvider(LocalCompactControls provides inline) {
+                    ControlContent(entityId, vm, Modifier.padding(top = if (inline) 44.dp else 56.dp, bottom = if (inline) 20.dp else 24.dp), scroll = !inline)
+                }
+            }
+            IconButton(onClick = { haptics.tap(); onClose() }, modifier = Modifier.align(Alignment.TopEnd).padding(8.dp)) {
+                Icon(Icons.Rounded.Close, "Close")
+            }
+        }
+    }
+}
+
+@Composable
+private fun ControlContent(entityId: String, vm: HearthViewModel, modifier: Modifier, scroll: Boolean = true) {
     val entities by vm.entities.collectAsStateWithLifecycle()
     val registry by vm.registry.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
     val config by vm.config.collectAsStateWithLifecycle()
     val entity = entities[entityId]
     val tempUnit = config?.temperatureUnit ?: "°C"
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     // A light's level while its slider is held, so the header's bulb warms with the finger.
-    var liveLevel by remember { mutableStateOf<Float?>(null) }
+    var liveLevel by remember(entityId) { mutableStateOf<Float?>(null) }
 
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp)
-                .padding(bottom = 24.dp)
-                .windowInsetsPadding(WindowInsets.navigationBars),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            if (entity == null) {
-                Text("This device isn't available right now.", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(32.dp))
-                return@Column
-            }
-            SheetHeader(
-                entity = entity,
-                subtitle = listOfNotNull(registry.areaOf(entityId)?.name, entity.stateLabel(tempUnit)).joinToString(" · "),
-                pinned = settings?.pinned?.contains(entityId) == true,
-                onPin = { vm.togglePin(entityId) },
-                level = liveLevel ?: if (entity.state == "on") entity.brightness ?: (if (entity.optimistic) 0f else 1f) else 0f,
-            )
-            Spacer(Modifier.height(24.dp))
-            if (entity.state == "unavailable") {
-                Text("Home Assistant reports this device as unavailable.", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                return@Column
-            }
-            when (entity.kind) {
-                EntityKind.Light -> LightControls(entity, vm, onLive = { liveLevel = it })
-                EntityKind.Fan -> FanControls(entity, vm)
-                EntityKind.Cover -> CoverControls(entity, vm)
-                EntityKind.Lock -> LockControls(entity, vm)
-                EntityKind.Climate -> ClimateControls(entity, vm, tempUnit)
-                EntityKind.Media -> MediaControls(entity, vm)
-                EntityKind.Toggle -> BigToggle(entity.state == "on", { vm.setOn(entity, it) }, entity.icon())
-                EntityKind.Activate -> ActivateControls(entity, vm)
-                EntityKind.Sensor, EntityKind.Camera -> SensorDetails(entity, tempUnit)
-            }
+    Column(
+        Modifier
+            .fillMaxWidth()
+            // Inline in a list, the list scrolls it.
+            .then(if (scroll) Modifier.verticalScroll(rememberScrollState()) else Modifier)
+            .padding(horizontal = 24.dp)
+            .then(modifier),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        if (entity == null) {
+            Text("This device isn't available right now.", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(32.dp))
+            return@Column
+        }
+        SheetHeader(
+            entity = entity,
+            subtitle = listOfNotNull(registry.areaOf(entityId)?.name, entity.stateLabel(tempUnit)).joinToString(" · "),
+            pinned = settings?.pinned?.contains(entityId) == true,
+            onPin = { vm.togglePin(entityId) },
+            level = liveLevel ?: if (entity.state == "on") entity.brightness ?: (if (entity.optimistic) 0f else 1f) else 0f,
+        )
+        Spacer(Modifier.height(if (LocalCompactControls.current) 12.dp else 24.dp))
+        if (entity.state == "unavailable") {
+            Text("Home Assistant reports this device as unavailable.", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            return@Column
+        }
+        when (entity.kind) {
+            EntityKind.Light -> LightControls(entity, vm, onLive = { liveLevel = it })
+            EntityKind.Fan -> FanControls(entity, vm)
+            EntityKind.Cover -> CoverControls(entity, vm)
+            EntityKind.Lock -> LockControls(entity, vm)
+            EntityKind.Climate -> ClimateControls(entity, vm, tempUnit)
+            EntityKind.Media -> MediaControls(entity, vm)
+            EntityKind.Toggle -> BigToggle(entity.state == "on", { vm.setOn(entity, it) }, entity.icon())
+            EntityKind.Activate -> ActivateControls(entity, vm)
+            EntityKind.Sensor, EntityKind.Camera -> SensorDetails(entity, tempUnit)
         }
     }
 }
@@ -216,7 +260,7 @@ private fun SheetHeader(entity: EntityState, subtitle: String, pinned: Boolean, 
 private fun BigPercent(value: Float, on: Boolean) {
     RollingNumber(
         if (on) "${(value * 100).roundToInt()}%" else "Off",
-        style = MaterialTheme.typography.displayLargeEmphasized,
+        style = if (LocalCompactControls.current) MaterialTheme.typography.displaySmallEmphasized else MaterialTheme.typography.displayLargeEmphasized,
         color = MaterialTheme.colorScheme.onSurface,
     )
 }
@@ -409,7 +453,7 @@ private fun LockControls(e: EntityState, vm: HearthViewModel) {
     val swing = rememberLockSwing(e)
     Box(
         Modifier
-            .size(180.dp)
+            .size(if (LocalCompactControls.current) 128.dp else 180.dp)
             .pressScale(interaction, 0.9f)
             .clickable(interaction, indication = null, role = Role.Button, enabled = !busy) {
                 haptics.toggle(!locked)
@@ -486,11 +530,11 @@ private fun MediaControls(e: EntityState, vm: HearthViewModel) {
     val playing = e.state == "playing"
 
     Box(
-        Modifier.size(240.dp).clip(RoundedCornerShape(36.dp)).background(MaterialTheme.colorScheme.surfaceContainerHighest),
+        Modifier.size(if (LocalCompactControls.current) 160.dp else 240.dp).clip(RoundedCornerShape(36.dp)).background(MaterialTheme.colorScheme.surfaceContainerHighest),
         contentAlignment = Alignment.Center,
     ) {
         Crossfade(art, animationSpec = ExpressiveSprings.defaultEffects(), label = "art") { bmp ->
-            if (bmp != null) Image(bmp, null, Modifier.size(240.dp), contentScale = ContentScale.Crop)
+            if (bmp != null) Image(bmp, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
             else Icon(e.icon(), null, Modifier.size(84.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
@@ -599,7 +643,7 @@ fun BigToggle(
     val iconTint by animateColorAsState(if (on) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant, ExpressiveSprings.defaultEffects(), label = "bigToggleIcon")
     Box(
         Modifier
-            .size(128.dp, 240.dp)
+            .size(128.dp, if (LocalCompactControls.current) 160.dp else 240.dp)
             .pressScale(interaction, 0.94f)
             .clip(RoundedCornerShape(42.dp))
             .background(track)

@@ -53,6 +53,13 @@ adb shell am start -n xyz.draumaz.hearth.debug/xyz.draumaz.hearth.MainActivity
   wherever a camera is shown on Home.
 - `ui/HearthRoot` — connect screen vs. shell; tabs in an `AnimatedContent`, the nav pill, the
   control sheet, and the full-screen camera (shared bounds from the hero card).
+- Large screens (`ui/components/Panes.kt`, from Sustenance): `rememberPaneSplit()` splits a
+  wide window (≥ 840dp, ≥ 480dp tall) or an unfolded foldable at its fold/hinge (stacked across
+  a horizontal one; Surface Duo-style hinges get a gutter). Home: favourites beside the camera,
+  which fills its pane; a tap's controls open under the favourites (`ControlPane(inline)`) so the
+  camera stays up. Devices: list beside the controls pane (or a hint). Settings: two columns.
+  The nav pill and snackbars keep to the start pane so nothing sits on a hinge. Unsplit, Settings
+  keeps to a readable width and the camera card to a height that fits a short window.
 
 ## Wear OS (ported from WristBridge, which Hearth replaces)
 

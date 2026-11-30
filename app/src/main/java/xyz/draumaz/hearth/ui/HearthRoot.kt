@@ -13,6 +13,22 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.rounded.TouchApp
+import androidx.compose.material3.Text
+import androidx.compose.ui.unit.Dp
+import xyz.draumaz.hearth.ui.components.HearthMark
+import xyz.draumaz.hearth.ui.components.PaneSplit
+import xyz.draumaz.hearth.ui.components.Panes
+import xyz.draumaz.hearth.ui.components.rememberPaneSplit
+import xyz.draumaz.hearth.ui.controls.ControlPane
+import xyz.draumaz.hearth.ui.home.HomeCameras
+import xyz.draumaz.hearth.ui.home.rememberHomeCameras
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -130,12 +146,23 @@ private fun MainShell(vm: HearthViewModel, panel: Boolean) {
         vm.consumeOpenRequest()
     }
 
+    // Wide windows and unfolded foldables: the list in one pane, and the cameras or the open
+    // device's controls in the other (split at the fold or hinge, if there is one).
+    val split = if (panel) null else rememberPaneSplit()
+    val sideBySide = split != null && !split.stacked
+    val controlsInPane = split != null && tab != Tab.Settings
+    val homeCameras = rememberHomeCameras(vm)
+
     BackHandler(enabled = camera != null) { camera = null }
     BackHandler(enabled = camera == null && tab != Tab.Home) { tab = Tab.Home }
+    BackHandler(enabled = camera == null && controlsInPane && sheetFor != null) { sheetFor = null }
 
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val navBar = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     // Room for the pill, except in the panel, which has none.
-    val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + if (panel) 0.dp else 64.dp + 20.dp
+    val bottom = navBar + if (panel) 0.dp else 64.dp + 20.dp
+    // Stacked across a hinge, the pill sits under the bottom pane, so the top one needs no room.
+    val startBottom = if (split?.stacked == true) 16.dp else bottom
 
     SharedTransitionLayout(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
         CompositionLocalProvider(LocalSharedScope provides this, LocalSpinPaused provides scrolling) {
@@ -149,8 +176,12 @@ private fun MainShell(vm: HearthViewModel, panel: Boolean) {
                     },
                     label = "tab",
                 ) { t ->
+                    val selected = sheetFor.takeIf { controlsInPane }
+                    // With a camera beside them, Home's controls open under the favourites so
+                    // the camera stays up; without one, in the pane where it would be.
+                    val inline = selected.takeIf { homeCameras.isNotEmpty() }
                     when (t) {
-                        Tab.Home -> HomeScreen(
+                        Tab.Home -> TwoPanes(split, end = { EndPane(t, split!!, selected.takeIf { inline == null }, vm, top, bottom, camera, { camera = it }, { sheetFor = null }) }) { HomeScreen(
                             vm = vm,
                             gridState = homeGrid,
                             expandedCamera = camera,
@@ -163,18 +194,24 @@ private fun MainShell(vm: HearthViewModel, panel: Boolean) {
                                         .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
                                 ) else tab = Tab.Devices
                             },
-                            bottomPadding = bottom,
+                            bottomPadding = if (split != null) startBottom else bottom,
                             topPadding = top,
-                        )
-                        Tab.Devices -> DevicesScreen(
+                            showCameras = split == null,
+                            selected = selected,
+                            roomy = split != null,
+                            inlineControls = inline,
+                            onCloseControls = { sheetFor = null },
+                        ) }
+                        Tab.Devices -> TwoPanes(split, end = { EndPane(t, split!!, selected, vm, top, bottom, camera, { camera = it }, { sheetFor = null }) }) { DevicesScreen(
                             vm = vm,
                             gridState = devicesGrid,
                             onOpen = { sheetFor = it },
                             onCamera = { camera = it },
                             topPadding = top,
-                            bottomPadding = bottom,
-                        )
-                        Tab.Settings -> SettingsScreen(vm, settingsList, top, bottom)
+                            bottomPadding = if (split != null) startBottom else bottom,
+                            selected = selected,
+                        ) }
+                        Tab.Settings -> SettingsScreen(vm, settingsList, top, bottom, split)
                     }
                 }
 
@@ -186,27 +223,33 @@ private fun MainShell(vm: HearthViewModel, panel: Boolean) {
                         .background(Brush.verticalGradient(listOf(MaterialTheme.colorScheme.surface, MaterialTheme.colorScheme.surface.copy(alpha = 0f))))
                 )
 
-                SnackbarHost(
-                    snackbar,
+                // Side by side, the pill and snackbars keep to the start pane: centred on a
+                // whole dual-screen window, they'd sit on the hinge.
+                Box(
                     Modifier
-                        .align(Alignment.BottomCenter)
-                        .padding(bottom = bottom),
-                )
-
-                AnimatedVisibility(
-                    visible = camera == null && !panel,
-                    enter = fadeIn(ExpressiveSprings.defaultEffects()) + scaleIn(ExpressiveSprings.bouncy(), 0.8f),
-                    exit = fadeOut(ExpressiveSprings.fastEffects()) + scaleOut(ExpressiveSprings.fastSpatial(), 0.8f),
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .windowInsetsPadding(WindowInsets.navigationBars)
-                        .padding(bottom = 20.dp),
+                        .align(Alignment.BottomStart)
+                        .then(if (sideBySide) Modifier.width(split!!.start) else Modifier.fillMaxWidth()),
+                    contentAlignment = Alignment.BottomCenter,
                 ) {
-                    NavPill(
-                        destinations = Destinations,
-                        selected = tab,
-                        onSelect = { tab = it },
-                    )
+                    SnackbarHost(snackbar, Modifier.padding(bottom = bottom))
+                    AnimatedVisibility(
+                        visible = camera == null && !panel,
+                        enter = fadeIn(ExpressiveSprings.defaultEffects()) + scaleIn(ExpressiveSprings.bouncy(), 0.8f),
+                        exit = fadeOut(ExpressiveSprings.fastEffects()) + scaleOut(ExpressiveSprings.fastSpatial(), 0.8f),
+                        modifier = Modifier
+                            .windowInsetsPadding(WindowInsets.navigationBars)
+                            .padding(bottom = 20.dp),
+                    ) {
+                        NavPill(
+                            destinations = Destinations,
+                            selected = tab,
+                            onSelect = {
+                                tab = it
+                                // The controls pane belongs to the list beside it.
+                                if (split != null) sheetFor = null
+                            },
+                        )
+                    }
                 }
 
                 AnimatedVisibility(
@@ -226,5 +269,72 @@ private fun MainShell(vm: HearthViewModel, panel: Boolean) {
         }
     }
 
-    sheetFor?.let { id -> ControlSheet(id, vm, onDismiss = { sheetFor = null }) }
+    if (!controlsInPane) sheetFor?.let { id -> ControlSheet(id, vm, onDismiss = { sheetFor = null }) }
+}
+
+/** [start] alone, or beside [end] when the window is [split]. */
+@Composable
+private fun TwoPanes(split: PaneSplit?, end: @Composable () -> Unit, start: @Composable () -> Unit) {
+    if (split == null) start() else Panes(split, start = { start() }, end = { end() })
+}
+
+/**
+ * The pane beside Home or Devices: the open device's controls, or else Home's cameras, or a
+ * hint. Side by side it lines up with the list's top; stacked, it sits above the pill.
+ */
+@Composable
+private fun EndPane(
+    tab: Tab,
+    split: PaneSplit,
+    selected: String?,
+    vm: HearthViewModel,
+    top: Dp,
+    bottom: Dp,
+    camera: String?,
+    onCamera: (String) -> Unit,
+    onClose: () -> Unit,
+) {
+    val navBar = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val padding = if (split.stacked) PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = bottom + 8.dp)
+    else PaddingValues(start = 12.dp, end = 24.dp, top = top + 20.dp, bottom = navBar + 24.dp)
+    val cameras = rememberHomeCameras(vm)
+    AnimatedContent(
+        targetState = selected,
+        transitionSpec = {
+            (fadeIn(ExpressiveSprings.defaultEffects()) + scaleIn(ExpressiveSprings.defaultSpatial(), 0.94f)) togetherWith
+                (fadeOut(ExpressiveSprings.fastEffects()) + scaleOut(ExpressiveSprings.fastSpatial(), 0.96f))
+        },
+        contentKey = { it != null },
+        label = "endPane",
+        modifier = Modifier.fillMaxSize().padding(padding),
+    ) { id ->
+        when {
+            id != null -> AnimatedContent(id, transitionSpec = { fadeIn(ExpressiveSprings.defaultEffects()) togetherWith fadeOut(ExpressiveSprings.fastEffects()) }, label = "controls") {
+                ControlPane(it, vm, onClose)
+            }
+            // The camera fills the pane, a window onto the room beside the favourites.
+            tab == Tab.Home && cameras.isNotEmpty() -> HomeCameras(vm, camera, onCamera, Modifier.fillMaxSize(), fill = true)
+            else -> PaneHint()
+        }
+    }
+}
+
+@Composable
+private fun PaneHint() {
+    androidx.compose.material3.Surface(
+        shape = RoundedCornerShape(32.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        modifier = Modifier.fillMaxSize(),
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+            HearthMark(Icons.Rounded.TouchApp, size = 72.dp)
+            Spacer(Modifier.height(16.dp))
+            Text("Tap a device for its controls", style = MaterialTheme.typography.titleMediumEmphasized)
+            Text(
+                "They open here, beside the list.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
 }

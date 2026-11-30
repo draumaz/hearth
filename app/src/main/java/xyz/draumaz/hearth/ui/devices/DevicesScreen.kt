@@ -105,6 +105,7 @@ fun DevicesScreen(
     onCamera: (String) -> Unit,
     topPadding: Dp,
     bottomPadding: Dp,
+    selected: String? = null,
 ) {
     val entities by vm.entities.collectAsStateWithLifecycle()
     val registry by vm.registry.collectAsStateWithLifecycle()
@@ -233,6 +234,7 @@ fun DevicesScreen(
                         onTap = { e -> e.kind != EntityKind.Camera && vm.tap(e) },
                         onOpen = { e -> if (e.kind == EntityKind.Camera) onCamera(e.entityId) else onOpen(e.entityId) },
                         onScrub = { e, v, final -> if (e.kind == EntityKind.Fan) vm.setFanSpeed(e, v, final) else vm.setBrightness(e, v, final) },
+                        selected = id == selected,
                         modifier = Modifier.fillMaxWidth(),
                     )
                     AnimatedVisibility(

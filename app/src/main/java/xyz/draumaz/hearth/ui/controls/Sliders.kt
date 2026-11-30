@@ -99,7 +99,7 @@ fun PillSlider(
     track: Color,
     modifier: Modifier = Modifier,
     width: Dp = 128.dp,
-    height: Dp = 320.dp,
+    height: Dp = if (LocalCompactControls.current) 200.dp else 320.dp,
     icon: ImageVector? = null,
     iconTint: Color = Color.White,
     description: String = "",

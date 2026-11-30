@@ -14,7 +14,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -55,11 +57,14 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import xyz.draumaz.hearth.ha.ConnectionState
 import xyz.draumaz.hearth.ui.HearthViewModel
 import xyz.draumaz.hearth.ui.components.HearthMark
+import xyz.draumaz.hearth.ui.components.PaneSplit
+import xyz.draumaz.hearth.ui.components.Panes
+import xyz.draumaz.hearth.ui.components.ReadableGutter
 import xyz.draumaz.hearth.ui.components.rememberHaptics
 import xyz.draumaz.hearth.ui.nicknamed
 
 @Composable
-fun SettingsScreen(vm: HearthViewModel, listState: LazyListState, topPadding: Dp, bottomPadding: Dp) {
+fun SettingsScreen(vm: HearthViewModel, listState: LazyListState, topPadding: Dp, bottomPadding: Dp, split: PaneSplit? = null) {
     val settings by vm.settings.collectAsStateWithLifecycle()
     val config by vm.config.collectAsStateWithLifecycle()
     val credentials by vm.credentials.collectAsStateWithLifecycle()
@@ -80,12 +85,9 @@ fun SettingsScreen(vm: HearthViewModel, listState: LazyListState, topPadding: Dp
     }
     val chosen = s.cameras
 
-    LazyColumn(
-        state = listState,
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = topPadding + 8.dp, bottom = bottomPadding + 24.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-        modifier = Modifier.fillMaxSize(),
-    ) {
+    // The server and cameras; then the watch, feel and about. One list on a phone (kept to a
+    // readable width on a tablet), two columns when the window is split.
+    val first: LazyListScope.() -> Unit = {
         item {
             Text("Settings", style = MaterialTheme.typography.displaySmallEmphasized, modifier = Modifier.padding(start = 4.dp, top = 12.dp, bottom = 8.dp))
         }
@@ -160,6 +162,8 @@ fun SettingsScreen(vm: HearthViewModel, listState: LazyListState, topPadding: Dp
             }
         }
 
+    }
+    val second: LazyListScope.() -> Unit = {
         watchSection(vm, s, entities, registry.hidden)
 
         item { SectionTitle("Feel") }
@@ -203,6 +207,29 @@ fun SettingsScreen(vm: HearthViewModel, listState: LazyListState, topPadding: Dp
                 }
             }
         }
+    }
+
+    @Composable
+    fun Column(state: LazyListState, gutter: Dp, top: Dp, bottom: Dp, content: LazyListScope.() -> Unit) = LazyColumn(
+        state = state,
+        contentPadding = PaddingValues(start = 16.dp + gutter, end = 16.dp + gutter, top = top, bottom = bottom),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+        modifier = Modifier.fillMaxSize(),
+        content = content,
+    )
+
+    if (split == null) {
+        ReadableGutter { gutter ->
+            Column(listState, gutter, topPadding + 8.dp, bottomPadding + 24.dp) { first(); second() }
+        }
+    } else {
+        val stacked = split.stacked
+        Panes(
+            split,
+            start = { Column(listState, 0.dp, topPadding + 8.dp, if (stacked) 16.dp else bottomPadding + 24.dp, first) },
+            // Side by side, the second column starts level with the first's cards, below its title.
+            end = { Column(rememberLazyListState(), 0.dp, if (stacked) 8.dp else topPadding + 56.dp, bottomPadding + 24.dp, second) },
+        )
     }
 
     if (confirmSignOut) {

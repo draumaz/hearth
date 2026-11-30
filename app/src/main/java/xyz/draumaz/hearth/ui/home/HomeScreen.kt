@@ -13,6 +13,7 @@ import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -27,6 +28,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -87,6 +91,7 @@ import xyz.draumaz.hearth.ha.ConnectionState
 import xyz.draumaz.hearth.ha.EntityKind
 import xyz.draumaz.hearth.ha.EntityState
 import xyz.draumaz.hearth.ui.HearthViewModel
+import xyz.draumaz.hearth.ui.controls.ControlPane
 import xyz.draumaz.hearth.ui.components.EntityTile
 import xyz.draumaz.hearth.ui.components.ExpressiveSprings
 import xyz.draumaz.hearth.ui.components.HearthMark
@@ -96,6 +101,7 @@ import xyz.draumaz.hearth.ui.components.rememberHaptics
 import xyz.draumaz.hearth.ui.nicknamed
 
 private const val TileKey = "tile:"
+private const val ControlsKey = "controls"
 
 @Composable
 fun HomeScreen(
@@ -107,6 +113,11 @@ fun HomeScreen(
     onBrowse: () -> Unit,
     bottomPadding: androidx.compose.ui.unit.Dp,
     topPadding: androidx.compose.ui.unit.Dp,
+    showCameras: Boolean = true,
+    selected: String? = null,
+    roomy: Boolean = false,
+    inlineControls: String? = null,
+    onCloseControls: () -> Unit = {},
 ) {
     val entities by vm.entities.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
@@ -121,24 +132,19 @@ fun HomeScreen(
     var editing by remember { mutableStateOf(false) }
     var order by remember(pinned) { mutableStateOf(pinned) }
 
-    val cameras = remember(entities.keys, settings?.cameras, registry.hidden) {
-        val chosen = settings?.cameras
-        if (chosen != null) chosen.mapNotNull { entities[it] }
-        else entities.values.filter { it.domain == "camera" && it.entityId !in registry.hidden }.sortedBy { it.name }
-    }.let { list -> list.map { (entities[it.entityId] ?: it).nicknamed(settings) } }
-
-    // The camera a long press asked about (show only it, or hide it).
-    var cameraMenu by remember { mutableStateOf<String?>(null) }
-    var renaming by remember { mutableStateOf<String?>(null) }
+    val hasCameras = showCameras && rememberHomeCameras(vm).isNotEmpty()
 
     // Drag-to-reorder state, edit mode only.
     var dragging by remember { mutableStateOf<String?>(null) }
     var dragOffset by remember { mutableStateOf(Offset.Zero) }
 
+    // In a pane on a wide window the tiles get more room each, and the pane wider margins, so
+    // a couple of favourites read as a cosy panel rather than a few chips in a big space.
+    val side = if (roomy) 24.dp else 16.dp
     LazyVerticalGrid(
-        columns = GridCells.Adaptive(minSize = 164.dp),
+        columns = GridCells.Adaptive(minSize = if (roomy) 220.dp else 164.dp),
         state = gridState,
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = topPadding + 12.dp, bottom = bottomPadding + 24.dp),
+        contentPadding = PaddingValues(start = side, end = if (roomy) 12.dp else side, top = topPadding + if (roomy) 20.dp else 12.dp, bottom = bottomPadding + 24.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
         modifier = Modifier
@@ -197,17 +203,20 @@ fun HomeScreen(
                 onLightsOff = { haptics.toggle(false); vm.allLightsOff() },
             )
         }
-        if (cameras.isNotEmpty()) {
+        if (hasCameras) {
             item(key = "cameras", span = { GridItemSpan(maxLineSpan) }) {
-                CameraHero(
-                    cameras = cameras,
-                    vm = vm,
-                    refreshSec = settings?.cameraRefreshSec ?: 3,
-                    expandedId = expandedCamera,
-                    onExpand = onExpandCamera,
-                    onLongPress = { cameraMenu = it },
-                    modifier = Modifier.padding(vertical = 6.dp).bleed(16.dp),
-                )
+                // Edge to edge on a phone; on a short, wide window (a phone on its side) it
+                // would be taller than the screen, so it keeps to a size that fits, centred.
+                val window = LocalWindowInfo.current.containerSize
+                val density = LocalDensity.current
+                val fits = with(density) { window.height.toDp() * 0.62f * 1.6f }
+                val wide = with(density) { window.width.toDp() } > fits
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    HomeCameras(
+                        vm, expandedCamera, onExpandCamera,
+                        Modifier.padding(vertical = 6.dp).then(if (wide) Modifier.widthIn(max = fits) else Modifier.bleed(16.dp)),
+                    )
+                }
             }
         }
         item(key = "favHeader", span = { GridItemSpan(maxLineSpan) }) {
@@ -252,6 +261,8 @@ fun HomeScreen(
                     onOpen = { onOpen(it.entityId) },
                     onScrub = { e, v, final -> if (e.kind == EntityKind.Fan) vm.setFanSpeed(e, v, final) else vm.setBrightness(e, v, final) },
                     editing = editing,
+                    selected = id == selected,
+                    minHeight = if (roomy) 112.dp else 84.dp,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 AnimatedVisibility(
@@ -274,7 +285,7 @@ fun HomeScreen(
                 val interaction = remember { MutableInteractionSource() }
                 Surface(
                     onClick = { haptics.tap(); editing = false; onBrowse() },
-                    modifier = Modifier.height(84.dp).fillMaxWidth().animateItem().pressScale(interaction),
+                    modifier = Modifier.height(if (roomy) 112.dp else 84.dp).fillMaxWidth().animateItem().pressScale(interaction),
                     shape = RoundedCornerShape(16.dp),
                     color = MaterialTheme.colorScheme.surfaceContainerLow,
                     interactionSource = interaction,
@@ -287,6 +298,78 @@ fun HomeScreen(
                 }
             }
         }
+        inlineControls?.let { id ->
+            item(key = ControlsKey, span = { GridItemSpan(maxLineSpan) }) {
+                AnimatedContent(
+                    id,
+                    transitionSpec = { fadeIn(ExpressiveSprings.defaultEffects()) togetherWith fadeOut(ExpressiveSprings.fastEffects()) },
+                    label = "inlineControls",
+                    modifier = Modifier.padding(top = 8.dp).animateItem(),
+                ) { ControlPane(it, vm, onCloseControls, inline = true) }
+            }
+        }
+    }
+
+    // A tap's controls open under the favourites: scroll the card into view, but no further
+    // than keeps the tapped tile on screen above it, so it's clear what the controls are for.
+    val density = LocalDensity.current
+    LaunchedEffect(inlineControls) {
+        val id = inlineControls ?: return@LaunchedEffect
+        kotlinx.coroutines.delay(120)
+        val info = gridState.layoutInfo
+        val card = info.visibleItemsInfo.firstOrNull { it.key == ControlsKey }
+        val tile = info.visibleItemsInfo.firstOrNull { it.key == TileKey + id }
+        val end = info.viewportEndOffset - info.afterContentPadding
+        val margin = with(density) { 24.dp.toPx() }
+        when {
+            card == null -> gridState.animateScrollToItem(info.totalItemsCount - 1)
+            card.offset.y + card.size.height > end -> {
+                val keepTile = (tile?.offset?.y ?: card.offset.y).toFloat() - info.viewportStartOffset - margin
+                val by = (card.offset.y + card.size.height - end).toFloat().coerceAtMost(keepTile)
+                if (by > 0f) gridState.animateScrollBy(by)
+            }
+        }
+    }
+}
+
+/** The cameras on Home (chosen in Settings, or all of them), under their nicknames. */
+@Composable
+fun rememberHomeCameras(vm: HearthViewModel): List<xyz.draumaz.hearth.ha.EntityState> {
+    val entities by vm.entities.collectAsStateWithLifecycle()
+    val settings by vm.settings.collectAsStateWithLifecycle()
+    val registry by vm.registry.collectAsStateWithLifecycle()
+    return remember(entities.keys, settings?.cameras, registry.hidden) {
+        val chosen = settings?.cameras
+        if (chosen != null) chosen.mapNotNull { entities[it] }
+        else entities.values.filter { it.domain == "camera" && it.entityId !in registry.hidden }.sortedBy { it.name }
+    }.let { list -> list.map { (entities[it.entityId] ?: it).nicknamed(settings) } }
+}
+
+/**
+ * Home's camera card with its long-press menu: in the grid on a phone, or filling the pane
+ * beside the favourites on a wide window.
+ */
+@Composable
+fun HomeCameras(vm: HearthViewModel, expandedCamera: String?, onExpandCamera: (String) -> Unit, modifier: Modifier = Modifier, fill: Boolean = false) {
+    val entities by vm.entities.collectAsStateWithLifecycle()
+    val settings by vm.settings.collectAsStateWithLifecycle()
+    val registry by vm.registry.collectAsStateWithLifecycle()
+    val cameras = rememberHomeCameras(vm)
+    // The camera a long press asked about (show only it, or hide it).
+    var cameraMenu by remember { mutableStateOf<String?>(null) }
+    var renaming by remember { mutableStateOf<String?>(null) }
+
+    if (cameras.isNotEmpty()) {
+        CameraHero(
+            cameras = cameras,
+            vm = vm,
+            refreshSec = settings?.cameraRefreshSec ?: 3,
+            expandedId = expandedCamera,
+            onExpand = onExpandCamera,
+            onLongPress = { cameraMenu = it },
+            modifier = modifier,
+            fill = fill,
+        )
     }
 
     cameraMenu?.let { id ->

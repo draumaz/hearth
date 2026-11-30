@@ -32,6 +32,11 @@ and plenty of springy motion and haptics so it feels alive under your thumb.
 - Everything responds the moment you touch it and settles when Home Assistant confirms (or rolls
   back if it refuses).
 
+### Tablets and foldables
+- On a wide window or an unfolded foldable, Home puts your favourites beside a full-height camera
+  and opens controls under the favourites, Devices opens controls in a pane beside the list,
+  and Settings runs in two columns. Dual-screen devices split exactly at the hinge.
+
 ### Devices
 - Every entity, by room, with search and filters. Star anything to put it on Home.
 

@@ -110,7 +110,8 @@ private fun rememberResumed(): Boolean {
 /**
  * The home page's big view: one card per camera, swiped through. The current card refreshes
  * its still every [refreshSec]; its neighbours keep their last frame and sit back, slightly
- * smaller and dimmer, until swiped to.
+ * smaller and dimmer, until swiped to. [fill] makes it as tall as it's given (the pane beside the
+ * favourites on a wide window), cropping the picture rather than leaving space below.
  */
 @Composable
 fun CameraHero(
@@ -121,6 +122,7 @@ fun CameraHero(
     onExpand: (String) -> Unit,
     onLongPress: (String) -> Unit,
     modifier: Modifier = Modifier,
+    fill: Boolean = false,
 ) {
     val pager = rememberPagerState { cameras.size }
     val haptics = rememberHaptics()
@@ -131,15 +133,16 @@ fun CameraHero(
     Column(modifier) {
         HorizontalPager(
             state = pager,
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 20.dp),
+            // Filling a pane, the card is the pane: no peek at the neighbours on either side.
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = if (fill) 0.dp else 20.dp),
+            modifier = if (fill) Modifier.weight(1f) else Modifier,
             pageSpacing = 12.dp,
             key = { cameras[it].entityId },
         ) { page ->
             val camera = cameras[page]
             Box(
                 Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(16f / 10f)
+                    .then(if (fill) Modifier.fillMaxSize() else Modifier.fillMaxWidth().aspectRatio(16f / 10f))
                     .graphicsLayer {
                         val off = (pager.currentPage - page + pager.currentPageOffsetFraction).absoluteValue.coerceIn(0f, 1f)
                         val s = lerp(1f, 0.9f, off)
