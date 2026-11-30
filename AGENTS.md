@@ -46,6 +46,14 @@ adb shell am start -n xyz.draumaz.hearth.debug/xyz.draumaz.hearth.MainActivity
   Its `PanelActivity` (the real app in the QS panel) stops drawing as SystemUI dismisses it:
   SystemUI's slide is followed by the shell's default task slide, which no animation override
   reaches, so an invisible window is the only way to keep it from showing.
+- `tiles/EntityTileService` — Quick Settings tiles "Hearth 1"–"Hearth 6" (`EntityTile1..6`): a
+  fixed set, since Android only offers tiles the manifest declares. Each is bound to one on/off
+  entity (light, fan, `EntityKind.Toggle`, lock) in `Settings.qsTiles`, chosen from Settings →
+  Quick Settings or by tapping an unbound tile (`MainActivity.EXTRA_TILE_SLOT` → `QsTilePicker`,
+  Home's favourites first). While visible a tile holds the session and mirrors the entity; a tap
+  toggles through the optimistic `call()` (a lock only after `unlockAndRun`, as its device control
+  requires unlock); a long press arrives as `QS_TILE_PREFERENCES` and opens the entity's controls.
+  Tile icons are the app's own `ImageVector`s, rendered to bitmaps (`TileIcons`).
 - `ha/Ptz` — camera pan/tilt/zoom, which HA has no service for: direction-named buttons on the
   camera's device first, then `onvif.ptz` / `tapo_control.ptz` by the camera's platform (from the
   entity registry). Shown as the glass dial (`ui/home/PtzPad`) in the full-screen camera.

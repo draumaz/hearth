@@ -31,6 +31,8 @@ data class Settings(
     val watchCameraRefreshSec: Int = 5,
     /** A [xyz.draumaz.hearth.shared.CameraQualityPreset] name. */
     val watchCameraQuality: String = "BALANCED",
+    /** Quick Settings tile slot (1-based) → the entity it switches. Unlisted slots are unset. */
+    val qsTiles: Map<Int, String> = emptyMap(),
 )
 
 private val Context.dataStore by preferencesDataStore("hearth_settings")
@@ -53,6 +55,10 @@ class SettingsStore(context: Context) {
             watchCamera = p[WATCH_CAMERA],
             watchCameraRefreshSec = p[WATCH_REFRESH] ?: 5,
             watchCameraQuality = p[WATCH_QUALITY] ?: "BALANCED",
+            qsTiles = p[QS_TILES].orEmpty().lineSequence().mapNotNull { line ->
+                line.split(TAB, limit = 2).takeIf { it.size == 2 && it[1].isNotBlank() }
+                    ?.let { (slot, id) -> slot.toIntOrNull()?.let { it to id } }
+            }.toMap(),
         )
     }.distinctUntilChanged()
 
@@ -74,6 +80,14 @@ class SettingsStore(context: Context) {
     }
     suspend fun setWatchCamera(id: String?) = store.edit {
         if (id == null) it.remove(WATCH_CAMERA) else it[WATCH_CAMERA] = id
+    }
+    /** A null [id] leaves Quick Settings tile [slot] unset. */
+    suspend fun setQsTile(slot: Int, id: String?) = store.edit { p ->
+        val lines = p[QS_TILES].orEmpty().lineSequence()
+            .filter { it.isNotBlank() && it.substringBefore(TAB) != slot.toString() }
+            .toMutableList()
+        if (id != null) lines += "$slot$TAB$id"
+        if (lines.isEmpty()) p.remove(QS_TILES) else p[QS_TILES] = lines.joinToString(SEP)
     }
     suspend fun setWatchCameraRefresh(sec: Int) = store.edit { it[WATCH_REFRESH] = sec }
     suspend fun setWatchCameraQuality(preset: String) = store.edit { it[WATCH_QUALITY] = preset }
@@ -97,5 +111,6 @@ class SettingsStore(context: Context) {
         val WATCH_CAMERA = stringPreferencesKey("watch_camera")
         val WATCH_REFRESH = intPreferencesKey("watch_camera_refresh_sec")
         val WATCH_QUALITY = stringPreferencesKey("watch_camera_quality")
+        val QS_TILES = stringPreferencesKey("qs_tiles")
     }
 }

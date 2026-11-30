@@ -270,6 +270,11 @@ private fun MainShell(vm: HearthViewModel, panel: Boolean) {
     }
 
     if (!controlsInPane) sheetFor?.let { id -> ControlSheet(id, vm, onDismiss = { sheetFor = null }) }
+
+    // A Quick Settings tile's entity, chosen from Settings or from the unbound tile itself.
+    vm.tilePick.collectAsStateWithLifecycle().value?.let { slot ->
+        xyz.draumaz.hearth.ui.settings.QsTilePicker(vm, slot, onDismiss = { vm.pickTile(null) })
+    }
 }
 
 /** [start] alone, or beside [end] when the window is [split]. */

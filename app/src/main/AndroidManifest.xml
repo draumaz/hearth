@@ -30,6 +30,10 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- Long-pressing one of Hearth's Quick Settings tiles opens its entity here. -->
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE_PREFERENCES" />
+            </intent-filter>
         </activity>
 
         <!-- The real app, embedded in the Quick Settings "Home" panel on Android 14+. The system
@@ -70,6 +74,87 @@
             <meta-data
                 android:name="android.service.controls.META_DATA_PANEL_ACTIVITY"
                 android:value="${applicationId}/xyz.draumaz.hearth.PanelActivity" />
+        </service>
+
+        <!-- Quick Settings tiles, each switching one entity the user binds it to (a fixed set,
+             since Android only offers tiles the manifest declares). -->
+        <service
+            android:name=".tiles.EntityTile1"
+            android:exported="true"
+            android:icon="@drawable/ic_tile"
+            android:label="Hearth 1"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.quicksettings.TOGGLEABLE_TILE"
+                android:value="true" />
+        </service>
+        <service
+            android:name=".tiles.EntityTile2"
+            android:exported="true"
+            android:icon="@drawable/ic_tile"
+            android:label="Hearth 2"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.quicksettings.TOGGLEABLE_TILE"
+                android:value="true" />
+        </service>
+        <service
+            android:name=".tiles.EntityTile3"
+            android:exported="true"
+            android:icon="@drawable/ic_tile"
+            android:label="Hearth 3"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.quicksettings.TOGGLEABLE_TILE"
+                android:value="true" />
+        </service>
+        <service
+            android:name=".tiles.EntityTile4"
+            android:exported="true"
+            android:icon="@drawable/ic_tile"
+            android:label="Hearth 4"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.quicksettings.TOGGLEABLE_TILE"
+                android:value="true" />
+        </service>
+        <service
+            android:name=".tiles.EntityTile5"
+            android:exported="true"
+            android:icon="@drawable/ic_tile"
+            android:label="Hearth 5"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.quicksettings.TOGGLEABLE_TILE"
+                android:value="true" />
+        </service>
+        <service
+            android:name=".tiles.EntityTile6"
+            android:exported="true"
+            android:icon="@drawable/ic_tile"
+            android:label="Hearth 6"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.quicksettings.TOGGLEABLE_TILE"
+                android:value="true" />
         </service>
     </application>
 </manifest>

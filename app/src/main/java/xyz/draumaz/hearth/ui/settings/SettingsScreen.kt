@@ -165,6 +165,7 @@ fun SettingsScreen(vm: HearthViewModel, listState: LazyListState, topPadding: Dp
     }
     val second: LazyListScope.() -> Unit = {
         watchSection(vm, s, entities, registry.hidden)
+        qsTileSection(vm, s, entities)
 
         item { SectionTitle("Feel") }
         item {

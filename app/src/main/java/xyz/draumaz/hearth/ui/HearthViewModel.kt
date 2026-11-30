@@ -30,6 +30,7 @@ import xyz.draumaz.hearth.ha.HaRepository
 import xyz.draumaz.hearth.ha.Ptz
 import xyz.draumaz.hearth.ha.PtzCall
 import xyz.draumaz.hearth.ha.TokenQrParser
+import xyz.draumaz.hearth.tiles.EntityTileService
 import xyz.draumaz.hearth.ha.ptzFor
 import kotlin.math.roundToInt
 
@@ -54,6 +55,24 @@ class HearthViewModel(private val app: HearthApp) : ViewModel() {
 
     fun requestOpen(entityId: String) { _openRequest.value = entityId }
     fun consumeOpenRequest() { _openRequest.value = null }
+
+    /** A Quick Settings tile slot whose entity picker should show. */
+    private val _tilePick = kotlinx.coroutines.flow.MutableStateFlow<Int?>(null)
+    val tilePick: StateFlow<Int?> = _tilePick
+
+    fun pickTile(slot: Int?) { _tilePick.value = slot }
+
+    /** A Quick Settings tile long-pressed (or tapped unbound): its entity, or its picker. */
+    fun openTile(slot: Int) = viewModelScope.launch {
+        if (slot !in 1..EntityTileService.SlotCount) return@launch
+        val id = store.settings.first().qsTiles[slot]
+        if (id == null) _tilePick.value = slot else requestOpen(id)
+    }
+
+    fun setQsTile(slot: Int, id: String?) = viewModelScope.launch {
+        store.setQsTile(slot, id)
+        EntityTileService.refresh(app, slot)
+    }
 
     private val _messages = MutableSharedFlow<UiMessage>(extraBufferCapacity = 4)
     val messages = _messages.asSharedFlow()

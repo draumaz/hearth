@@ -1,0 +1,204 @@
+package xyz.draumaz.hearth.tiles
+
+import android.annotation.SuppressLint
+import android.app.PendingIntent
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.graphics.drawable.Icon
+import android.os.Build
+import android.service.quicksettings.Tile
+import android.service.quicksettings.TileService
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import xyz.draumaz.hearth.HearthApp
+import xyz.draumaz.hearth.MainActivity
+import xyz.draumaz.hearth.R
+import xyz.draumaz.hearth.ha.ConnectionState
+import xyz.draumaz.hearth.ha.EntityKind
+import xyz.draumaz.hearth.ha.EntityState
+import xyz.draumaz.hearth.ui.components.icon
+import xyz.draumaz.hearth.ui.components.stateLabel
+
+/**
+ * A Quick Settings tile that switches one entity on and off. Android only offers tiles an app
+ * declares up front, so Hearth declares [SlotCount] of them ("Hearth 1" to "Hearth 6") and the
+ * user binds each to an entity: from Settings, or by tapping a tile that has none yet.
+ *
+ * While the shade shows the tile it holds the session open and mirrors the entity's live state;
+ * a tap takes the app's optimistic path, so the tile flips at once. A lock's tile asks for the
+ * phone to be unlocked first, as its device control does. A long press reaches
+ * [MainActivity] through `QS_TILE_PREFERENCES`, which opens the entity's controls.
+ */
+abstract class EntityTileService(private val slot: Int) : TileService() {
+    private val app get() = application as HearthApp
+    private var listening: CoroutineScope? = null
+    /** The entity this tile is bound to, as last seen while listening; main thread only. */
+    private var boundId: String? = null
+
+    override fun onStartListening() {
+        super.onStartListening()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        listening?.cancel()
+        listening = scope
+        scope.launch {
+            combine(app.settings.settings.map { it.qsTiles[slot] }, app.ha.credentials.map { it != null }) { id, signedIn -> id to signedIn }
+                .distinctUntilChanged()
+                .collectLatest { (id, signedIn) ->
+                    boundId = id
+                    when {
+                        !signedIn -> show(Tile.STATE_UNAVAILABLE, "Hearth", "Sign in to Hearth")
+                        id == null -> show(Tile.STATE_INACTIVE, "Hearth $slot", "Tap to choose")
+                        else -> mirror(id)
+                    }
+                }
+        }
+    }
+
+    override fun onStopListening() {
+        listening?.cancel()
+        listening = null
+        super.onStopListening()
+    }
+
+    /** Follows [id]'s state onto the tile, holding the session open meanwhile. */
+    private suspend fun mirror(id: String) {
+        val release = app.ha.hold()
+        try {
+            combine(app.ha.entities.map { it[id] }.distinctUntilChanged { a, b -> a === b }, app.ha.loaded) { e, loaded -> e to loaded }
+                .collect { (e, loaded) ->
+                    when {
+                        e != null -> show(e)
+                        // Until states arrive, the tile keeps what it showed last time.
+                        loaded -> show(Tile.STATE_UNAVAILABLE, id, "Not found")
+                    }
+                }
+        } finally {
+            release()
+        }
+    }
+
+    private fun show(e: EntityState) {
+        val unit = app.ha.config.value?.temperatureUnit ?: "°C"
+        val tile = qsTile ?: return
+        tile.label = e.name
+        tile.subtitle = e.stateLabel(unit)
+        tile.stateDescription = tile.subtitle
+        tile.icon = TileIcons.of(this, e.icon())
+        tile.state = when {
+            e.isUnavailable -> Tile.STATE_UNAVAILABLE
+            e.isActive -> Tile.STATE_ACTIVE
+            else -> Tile.STATE_INACTIVE
+        }
+        tile.updateTile()
+    }
+
+    private fun show(state: Int, label: String, subtitle: String) {
+        val tile = qsTile ?: return
+        tile.label = label
+        tile.subtitle = subtitle
+        tile.stateDescription = subtitle
+        tile.icon = Icon.createWithResource(this, R.drawable.ic_tile)
+        tile.state = state
+        tile.updateTile()
+    }
+
+    override fun onClick() {
+        super.onClick()
+        // A lock never acts from the lock screen: the user unlocks the phone, then it runs.
+        // Decided here, while the click is current, when the binding is already known.
+        val known = boundId
+        if (known != null && isLock(known) && isLocked) {
+            unlockAndRun { act() }
+            return
+        }
+        act()
+    }
+
+    /** The app's scope, not the listening one: closing the shade mid-call shouldn't cancel it. */
+    private fun act() = app.appScope.launch {
+        val id = app.settings.settings.first().qsTiles[slot]
+        if (id == null || app.ha.credentials.value == null) {
+            openApp(Intent(this@EntityTileService, MainActivity::class.java).putExtra(MainActivity.EXTRA_TILE_SLOT, slot))
+            return@launch
+        }
+        // Tapped before the tile learned its binding: still unlock first.
+        if (isLock(id) && isLocked) {
+            unlockAndRun { app.appScope.launch { toggle(id) } }
+            return@launch
+        }
+        toggle(id)
+    }
+
+    private suspend fun toggle(id: String) {
+        val release = app.ha.hold()
+        try {
+            withTimeoutOrNull(8_000) { app.ha.connection.first { it == ConnectionState.Connected } } ?: return
+            val e = app.ha.entities.value[id]?.takeIf { !it.isUnavailable } ?: return
+            if (e.kind == EntityKind.Lock) {
+                // The last guard: whatever got here, a lock doesn't move while the phone is locked.
+                if (isLocked) return
+                // Anything but locked (unlocked, open, jammed) locks; HA has no lock toggle.
+                val unlock = e.state == "locked"
+                app.ha.call("lock", if (unlock) "unlock" else "lock", listOf(id), predict = { it.copy(state = if (unlock) "unlocking" else "locking") })
+            } else {
+                app.ha.call(e.domain, "toggle", listOf(id), predict = { it.copy(state = if (it.state == "on") "off" else "on") })
+            }
+        } finally {
+            release()
+        }
+    }
+
+    private fun isLock(id: String) = id.substringBefore('.') == "lock"
+
+    private fun openApp(intent: Intent) {
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            startActivityAndCollapse(PendingIntent.getActivity(this, slot, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
+        } else {
+            // Before 14 this is the only way; the PendingIntent one doesn't exist yet.
+            @Suppress("DEPRECATION")
+            @SuppressLint("StartActivityAndCollapseDeprecated")
+            startActivityAndCollapse(intent)
+        }
+    }
+
+    companion object {
+        const val SlotCount = 6
+
+        private val services = listOf(
+            EntityTile1::class.java, EntityTile2::class.java, EntityTile3::class.java,
+            EntityTile4::class.java, EntityTile5::class.java, EntityTile6::class.java,
+        )
+
+        fun component(context: Context, slot: Int) = ComponentName(context, services[slot - 1])
+
+        /** The slot of a tile's [component], as `QS_TILE_PREFERENCES` names it. */
+        fun slotOf(component: ComponentName?): Int? =
+            services.indexOfFirst { it.name == component?.className }.takeIf { it >= 0 }?.plus(1)
+
+        /** Whether [e] has an on/off (or locked/unlocked) to put on a tile. */
+        fun tileable(e: EntityState): Boolean =
+            e.kind == EntityKind.Light || e.kind == EntityKind.Fan || e.kind == EntityKind.Toggle || e.kind == EntityKind.Lock
+
+        /** Asks the system to re-bind [slot]'s tile, so a new choice shows without opening the shade twice. */
+        fun refresh(context: Context, slot: Int) = requestListeningState(context, component(context, slot))
+    }
+}
+
+// The manifest needs one class per tile.
+class EntityTile1 : EntityTileService(1)
+class EntityTile2 : EntityTileService(2)
+class EntityTile3 : EntityTileService(3)
+class EntityTile4 : EntityTileService(4)
+class EntityTile5 : EntityTileService(5)
+class EntityTile6 : EntityTileService(6)
