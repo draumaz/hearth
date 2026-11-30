@@ -9,6 +9,9 @@ import android.os.Build
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.BottomSheetDefaults
@@ -16,6 +19,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SheetState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -23,6 +27,8 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionOnScreen
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Size
@@ -151,27 +157,53 @@ fun Modifier.sheetContentFor(backdrop: SheetBackdrop?): Modifier =
     if (backdrop == null) this else onGloballyPositioned { backdrop.onContent(it.positionOnScreen().x, it.size.width) }
 
 /**
+ * Where the bottom of Home's camera card sits in the window (px) with Home scrolled to the
+ * top, recorded by Home. Every sheet rises to just under it, so a sheet over Home leaves the
+ * camera in view, and the sheets everywhere else stop at the same line. Null until measured.
+ */
+val LocalSheetAnchor = staticCompositionLocalOf<MutableState<Float?>?> { null }
+
+/**
  * A [ModalBottomSheet] in the nav pill's glass where [LocalSheetBackdrop] gives it a pane to
- * frost (see [SheetBackdrop]), and Material's solid sheet elsewhere. [content] sits in a
- * full-width box, which is how the pane learns the sheet's sides.
+ * frost (see [SheetBackdrop]), and Material's solid sheet elsewhere. Every sheet is the same
+ * height, its top [SheetGap] under the camera card ([LocalSheetAnchor]), fully open from the
+ * start, so moving from one to the next never jumps: [content] gets a box that tall to fill
+ * (it's also how the pane learns the sheet's sides), and scrolls or centres within it.
  */
 @Composable
 fun GlassBottomSheet(
     onDismissRequest: () -> Unit,
-    sheetState: SheetState = rememberModalBottomSheetState(),
+    sheetState: SheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
     content: @Composable () -> Unit,
 ) {
     val backdrop = LocalSheetBackdrop.current?.takeIf { GlassSupported }
     if (backdrop != null) DisposableEffect(backdrop) { onDispose { backdrop.clear() } }
+    // Measured here, in the app's window, which the anchor was measured in too.
+    val density = LocalDensity.current
+    val windowHeight = LocalWindowInfo.current.containerSize.height.toFloat()
+    val anchor = LocalSheetAnchor.current?.value ?: (windowHeight * FallbackAnchor)
+    val navBar = WindowInsets.navigationBars.getBottom(density)
+    val contentHeight = with(density) {
+        (windowHeight - anchor - SheetGap.toPx() - SheetHandle.toPx() - navBar).coerceAtLeast(0f).toDp()
+    }
     ModalBottomSheet(
         onDismissRequest = onDismissRequest,
         sheetState = sheetState,
         containerColor = if (backdrop != null) glassContainer().copy(alpha = GlassDefaults.CardTint) else BottomSheetDefaults.ContainerColor,
         dragHandle = { Box(Modifier.sheetHandleFor(backdrop)) { BottomSheetDefaults.DragHandle() } },
     ) {
-        Box(Modifier.fillMaxWidth().sheetContentFor(backdrop)) { content() }
+        Box(Modifier.fillMaxWidth().height(contentHeight).sheetContentFor(backdrop)) { content() }
     }
 }
+
+/** Between the camera card's bottom and a sheet's top. */
+private val SheetGap = 16.dp
+
+/** Material's drag handle with its padding, above the content box. */
+private val SheetHandle = 48.dp
+
+/** Where the camera card ends on a phone, as a share of the window, until Home has measured it. */
+private const val FallbackAnchor = 0.42f
 
 /**
  * The frosted pane under a glass sheet: the nav pill's blur over whatever the app drew before it,

@@ -7,7 +7,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -156,7 +156,7 @@ fun QsTilePicker(vm: HearthViewModel, slot: Int, onDismiss: () -> Unit) {
             rest.sortedWith(compareBy({ registry.areaOf(it.entityId)?.name ?: "~" }, { it.name.lowercase() }))
     }
     GlassBottomSheet(onDismissRequest = onDismiss) {
-        Column(Modifier.padding(horizontal = 16.dp).navigationBarsPadding()) {
+        Column(Modifier.fillMaxSize().padding(horizontal = 16.dp).navigationBarsPadding()) {
             Text("Quick Settings tile $slot", style = MaterialTheme.typography.titleLargeEmphasized, modifier = Modifier.padding(horizontal = 8.dp))
             OutlinedTextField(
                 value = query,
@@ -167,7 +167,8 @@ fun QsTilePicker(vm: HearthViewModel, slot: Int, onDismiss: () -> Unit) {
                 shape = RoundedCornerShape(28.dp),
                 modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
             )
-            LazyColumn(Modifier.heightIn(max = 480.dp)) {
+            // The list takes whatever the sheet's height leaves between the search and the buttons.
+            LazyColumn(Modifier.weight(1f)) {
                 fun group(title: String, list: List<EntityState>, favourite: Boolean) {
                     if (list.isEmpty()) return
                     // Headers only when there's something to tell apart.

@@ -100,6 +100,8 @@ adb shell am start -n xyz.draumaz.hearth.debug/xyz.draumaz.hearth.MainActivity
   nav (MIT: keep the notice above `KestrelNavButton`). Glass (`Glass.kt`) is shared with
   Sustenance/Lexeme/Nickel: frosted on Android 17 QPR2, solid elsewhere. A bottom sheet has its
   own window, where glass has nothing to blur: `GlassBottomSheet` (control sheet, tile and watch
-  pickers) is a see-through tint, and `HearthRoot` draws a glass pane under it (`SheetBackdrop`,
-  one per sheet), so only what the sheet covers frosts.
+  pickers, camera menu) is a see-through tint, and `HearthRoot` draws a glass pane under it
+  (`SheetBackdrop`, one per sheet), so only what the sheet covers frosts. Every sheet is the
+  same height, its top just under Home's camera card (`LocalSheetAnchor`, measured by Home);
+  control sheets switch to `LocalCompactControls` when that's too short for the full controls.
 - Comments explain *why*. Rethrow `CancellationException` before any generic catch.

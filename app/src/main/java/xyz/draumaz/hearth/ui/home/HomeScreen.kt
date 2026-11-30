@@ -23,6 +23,8 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -79,7 +81,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -94,6 +98,8 @@ import xyz.draumaz.hearth.ui.HearthViewModel
 import xyz.draumaz.hearth.ui.controls.ControlPane
 import xyz.draumaz.hearth.ui.components.EntityTile
 import xyz.draumaz.hearth.ui.components.ExpressiveSprings
+import xyz.draumaz.hearth.ui.components.GlassBottomSheet
+import xyz.draumaz.hearth.ui.components.LocalSheetAnchor
 import xyz.draumaz.hearth.ui.components.HearthMark
 import xyz.draumaz.hearth.ui.components.formatNumber
 import xyz.draumaz.hearth.ui.components.pressScale
@@ -211,10 +217,20 @@ fun HomeScreen(
                 val density = LocalDensity.current
                 val fits = with(density) { window.height.toDp() * 0.62f * 1.6f }
                 val wide = with(density) { window.width.toDp() } > fits
+                val sheetAnchor = LocalSheetAnchor.current
                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                     HomeCameras(
                         vm, expandedCamera, onExpandCamera,
-                        Modifier.padding(vertical = 6.dp).then(if (wide) Modifier.widthIn(max = fits) else Modifier.bleed(16.dp)),
+                        Modifier
+                            .padding(vertical = 6.dp)
+                            .then(if (wide) Modifier.widthIn(max = fits) else Modifier.bleed(16.dp))
+                            // Sheets rise to just under the card (see LocalSheetAnchor): where it
+                            // rests, so only with Home at the top.
+                            .onGloballyPositioned {
+                                if (sheetAnchor != null && gridState.firstVisibleItemIndex == 0 && gridState.firstVisibleItemScrollOffset == 0) {
+                                    sheetAnchor.value = it.boundsInWindow().bottom
+                                }
+                            },
                     )
                 }
             }
@@ -423,12 +439,13 @@ private fun CameraMenu(
     onDismiss: () -> Unit,
 ) {
     val haptics = rememberHaptics()
-    androidx.compose.material3.ModalBottomSheet(onDismissRequest = onDismiss) {
-        Column(Modifier.padding(horizontal = 12.dp).padding(bottom = 24.dp)) {
+    GlassBottomSheet(onDismissRequest = onDismiss) {
+        // The pickers' insets, so every sheet's title and rows line up; scrolls on a short window.
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
             Text(
                 camera.name,
                 style = MaterialTheme.typography.titleLargeEmphasized,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                modifier = Modifier.padding(horizontal = 8.dp).padding(bottom = 12.dp),
             )
             @Composable
             fun option(icon: ImageVector, text: String, action: () -> Unit) {

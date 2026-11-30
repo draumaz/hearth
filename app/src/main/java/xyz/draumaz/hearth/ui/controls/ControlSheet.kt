@@ -18,8 +18,10 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -91,6 +93,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.graphics.shapes.Morph
@@ -124,6 +127,9 @@ import xyz.draumaz.hearth.ui.theme.HearthTheme
  */
 internal val LocalCompactControls = staticCompositionLocalOf { false }
 
+/** About what the tallest full-size controls (a dimmable light's) need below the handle. */
+private val FullControlsHeight = 600.dp
+
 /**
  * A device's controls for [entityId] in a bottom sheet, following its live state while open.
  * On Android 17 QPR2 it's the nav pill's frosted glass: only what's under the sheet frosts
@@ -131,8 +137,14 @@ internal val LocalCompactControls = staticCompositionLocalOf { false }
  */
 @Composable
 fun ControlSheet(entityId: String, vm: HearthViewModel, onDismiss: () -> Unit) {
-    GlassBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        ControlContent(entityId, vm, Modifier.padding(bottom = 24.dp).windowInsetsPadding(WindowInsets.navigationBars))
+    GlassBottomSheet(onDismissRequest = onDismiss) {
+        // Every sheet is the same height, so the controls sit centred in the room under the header,
+        // laid out compactly (as in the inline pane) when the full-size ones wouldn't fit.
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            CompositionLocalProvider(LocalCompactControls provides (maxHeight < FullControlsHeight)) {
+                ControlContent(entityId, vm, Modifier.padding(bottom = 24.dp).windowInsetsPadding(WindowInsets.navigationBars), minHeight = maxHeight)
+            }
+        }
     }
 }
 
@@ -164,7 +176,14 @@ fun ControlPane(entityId: String, vm: HearthViewModel, onClose: () -> Unit, modi
 }
 
 @Composable
-private fun ControlContent(entityId: String, vm: HearthViewModel, modifier: Modifier, scroll: Boolean = true) {
+private fun ControlContent(
+    entityId: String,
+    vm: HearthViewModel,
+    modifier: Modifier,
+    scroll: Boolean = true,
+    /** At least this tall, with the controls centred under the header; unspecified: as tall as they are. */
+    minHeight: Dp = Dp.Unspecified,
+) {
     val entities by vm.entities.collectAsStateWithLifecycle()
     val registry by vm.registry.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
@@ -174,14 +193,17 @@ private fun ControlContent(entityId: String, vm: HearthViewModel, modifier: Modi
     // A light's level while its slider is held, so the header's bulb warms with the finger.
     var liveLevel by remember(entityId) { mutableStateOf<Float?>(null) }
 
+    val centred = minHeight != Dp.Unspecified
     Column(
         Modifier
             .fillMaxWidth()
             // Inline in a list, the list scrolls it.
             .then(if (scroll) Modifier.verticalScroll(rememberScrollState()) else Modifier)
+            .then(if (centred) Modifier.heightIn(min = minHeight) else Modifier)
             .padding(horizontal = 24.dp)
             .then(modifier),
         horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = if (centred) Arrangement.SpaceBetween else Arrangement.Top,
     ) {
         if (entity == null) {
             Text("This device isn't available right now.", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(32.dp))
@@ -194,22 +216,24 @@ private fun ControlContent(entityId: String, vm: HearthViewModel, modifier: Modi
             onPin = { vm.togglePin(entityId) },
             level = liveLevel ?: if (entity.state == "on") entity.brightness ?: (if (entity.optimistic) 0f else 1f) else 0f,
         )
-        Spacer(Modifier.height(if (LocalCompactControls.current) 12.dp else 24.dp))
-        if (entity.state == "unavailable") {
-            Text("Home Assistant reports this device as unavailable.", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            return@Column
+        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+            Spacer(Modifier.height(if (LocalCompactControls.current) 12.dp else 24.dp))
+            if (entity.state == "unavailable") {
+                Text("Home Assistant reports this device as unavailable.", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            } else when (entity.kind) {
+                EntityKind.Light -> LightControls(entity, vm, onLive = { liveLevel = it })
+                EntityKind.Fan -> FanControls(entity, vm)
+                EntityKind.Cover -> CoverControls(entity, vm)
+                EntityKind.Lock -> LockControls(entity, vm)
+                EntityKind.Climate -> ClimateControls(entity, vm, tempUnit)
+                EntityKind.Media -> MediaControls(entity, vm)
+                EntityKind.Toggle -> BigToggle(entity.state == "on", { vm.setOn(entity, it) }, entity.icon())
+                EntityKind.Activate -> ActivateControls(entity, vm)
+                EntityKind.Sensor, EntityKind.Camera -> SensorDetails(entity, tempUnit)
+            }
         }
-        when (entity.kind) {
-            EntityKind.Light -> LightControls(entity, vm, onLive = { liveLevel = it })
-            EntityKind.Fan -> FanControls(entity, vm)
-            EntityKind.Cover -> CoverControls(entity, vm)
-            EntityKind.Lock -> LockControls(entity, vm)
-            EntityKind.Climate -> ClimateControls(entity, vm, tempUnit)
-            EntityKind.Media -> MediaControls(entity, vm)
-            EntityKind.Toggle -> BigToggle(entity.state == "on", { vm.setOn(entity, it) }, entity.icon())
-            EntityKind.Activate -> ActivateControls(entity, vm)
-            EntityKind.Sensor, EntityKind.Camera -> SensorDetails(entity, tempUnit)
-        }
+        // Spaced between, an empty last child centres the controls in the room under the header.
+        if (centred) Spacer(Modifier)
     }
 }
 

@@ -24,6 +24,7 @@ import androidx.compose.material3.Text
 import androidx.compose.ui.unit.Dp
 import xyz.draumaz.hearth.ui.components.HearthMark
 import xyz.draumaz.hearth.ui.components.GlassSupported
+import xyz.draumaz.hearth.ui.components.LocalSheetAnchor
 import xyz.draumaz.hearth.ui.components.LocalSheetBackdrop
 import xyz.draumaz.hearth.ui.components.SheetBackdrop
 import xyz.draumaz.hearth.ui.components.SheetBackdropPane
@@ -136,6 +137,8 @@ private fun MainShell(vm: HearthViewModel, panel: Boolean) {
     val sheetBackdrop = remember { SheetBackdrop() }
     val pickerBackdrop = remember { SheetBackdrop() }
     val tabBackdrop = remember { SheetBackdrop() }
+    // The bottom of Home's camera card, which every sheet's top lines up under.
+    val sheetAnchor = remember { mutableStateOf<Float?>(null) }
     val tilePick by vm.tilePick.collectAsStateWithLifecycle()
 
     // Idle spins hold still while anything scrolls (see LocalSpinPaused).
@@ -177,7 +180,7 @@ private fun MainShell(vm: HearthViewModel, panel: Boolean) {
     val startBottom = if (split?.stacked == true) 16.dp else bottom
 
     SharedTransitionLayout(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
-        CompositionLocalProvider(LocalSharedScope provides this, LocalSpinPaused provides scrolling, LocalSheetBackdrop provides tabBackdrop) {
+        CompositionLocalProvider(LocalSharedScope provides this, LocalSpinPaused provides scrolling, LocalSheetBackdrop provides tabBackdrop, LocalSheetAnchor provides sheetAnchor) {
             Box(Modifier.fillMaxSize()) {
                 AnimatedContent(
                     targetState = tab,
@@ -292,12 +295,12 @@ private fun MainShell(vm: HearthViewModel, panel: Boolean) {
     }
 
     if (!controlsInPane) sheetFor?.let { id ->
-        CompositionLocalProvider(LocalSheetBackdrop provides sheetBackdrop) { ControlSheet(id, vm, onDismiss = { sheetFor = null }) }
+        CompositionLocalProvider(LocalSheetBackdrop provides sheetBackdrop, LocalSheetAnchor provides sheetAnchor) { ControlSheet(id, vm, onDismiss = { sheetFor = null }) }
     }
 
     // A Quick Settings tile's entity, chosen from Settings or from the unbound tile itself.
     tilePick?.let { slot ->
-        CompositionLocalProvider(LocalSheetBackdrop provides pickerBackdrop) {
+        CompositionLocalProvider(LocalSheetBackdrop provides pickerBackdrop, LocalSheetAnchor provides sheetAnchor) {
             xyz.draumaz.hearth.ui.settings.QsTilePicker(vm, slot, onDismiss = { vm.pickTile(null) })
         }
     }

@@ -7,7 +7,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -166,7 +166,7 @@ private fun WatchEntityPicker(entities: List<EntityState>, selected: List<String
             .sortedWith(compareBy({ it.entityId !in selected }, { it.name.lowercase() }))
     }
     GlassBottomSheet(onDismissRequest = { onChange(picked); onDismiss() }) {
-        Column(Modifier.padding(horizontal = 16.dp).navigationBarsPadding()) {
+        Column(Modifier.fillMaxSize().padding(horizontal = 16.dp).navigationBarsPadding()) {
             Text("Watch buttons · ${picked.size}/$WatchTileMax", style = MaterialTheme.typography.titleLargeEmphasized, modifier = Modifier.padding(horizontal = 8.dp))
             OutlinedTextField(
                 value = query,
@@ -177,7 +177,8 @@ private fun WatchEntityPicker(entities: List<EntityState>, selected: List<String
                 shape = RoundedCornerShape(28.dp),
                 modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
             )
-            LazyColumn(Modifier.heightIn(max = 480.dp)) {
+            // The list takes whatever the sheet's height leaves between the search and the buttons.
+            LazyColumn(Modifier.weight(1f)) {
                 items(shown, key = { it.entityId }) { e ->
                     val on = e.entityId in picked
                     val full = !on && picked.size >= WatchTileMax
