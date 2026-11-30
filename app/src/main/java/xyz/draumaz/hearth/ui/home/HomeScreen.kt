@@ -302,7 +302,7 @@ fun HomeScreen(
                 Surface(
                     onClick = { haptics.tap(); editing = false; onBrowse() },
                     modifier = Modifier.height(if (roomy) 112.dp else 84.dp).fillMaxWidth().animateItem().pressScale(interaction),
-                    shape = RoundedCornerShape(16.dp),
+                    shape = CircleShape, // a pill, like the tiles
                     color = MaterialTheme.colorScheme.surfaceContainerLow,
                     interactionSource = interaction,
                 ) {

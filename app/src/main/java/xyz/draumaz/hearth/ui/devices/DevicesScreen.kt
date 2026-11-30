@@ -241,7 +241,7 @@ fun DevicesScreen(
                         visible = id in pinned,
                         enter = scaleIn(ExpressiveSprings.bouncy()) + fadeIn(),
                         exit = scaleOut(ExpressiveSprings.fastSpatial()) + fadeOut(),
-                        modifier = Modifier.align(Alignment.TopEnd).padding(10.dp),
+                        modifier = Modifier.align(Alignment.TopEnd).padding(14.dp),
                     ) {
                         Icon(Icons.Rounded.Star, "On Home", Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
                     }

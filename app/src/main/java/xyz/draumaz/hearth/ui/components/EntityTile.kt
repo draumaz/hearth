@@ -4,7 +4,6 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -13,7 +12,6 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.horizontalDrag
@@ -25,6 +23,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.QuestionMark
@@ -45,9 +44,8 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -56,6 +54,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.changedToUp
@@ -69,6 +68,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.graphics.shapes.Morph
@@ -81,6 +81,12 @@ import xyz.draumaz.hearth.ha.EntityState
 import xyz.draumaz.hearth.ui.theme.HearthTheme
 
 private enum class Gesture { Tap, LongPress, Drag, Cancel }
+
+/** A tile's outline at [roundness] (1 = a full pill, its ends half the tile's height). */
+// (CornerSize(Float) is pixels, not percent, and the Int percent overload can't animate smoothly.)
+private fun tileShape(roundness: Float) = RoundedCornerShape(object : CornerSize {
+    override fun toPx(shapeSize: Size, density: Density) = shapeSize.minDimension / 2f * roundness.coerceIn(0f, 1f)
+})
 
 /**
  * A scrub across the whole range turns the badge this far: just over half a turn. Faster and
@@ -159,9 +165,6 @@ fun EntityTile(
     val content by animateColorAsState(colors.content, ExpressiveSprings.defaultEffects(), label = "tileContent")
     val badge by animateColorAsState(colors.badge, ExpressiveSprings.defaultEffects(), label = "tileBadge")
     val onBadge by animateColorAsState(colors.onBadge, ExpressiveSprings.defaultEffects(), label = "tileOnBadge")
-    // Tiles round off a little further when on; kept fairly square so a slider tile's level
-    // fill reads as a straight-edged bar rather than a pill.
-    val corner by animateDpAsState(if (active) 20.dp else 16.dp, ExpressiveSprings.bouncy(), label = "tileCorner")
     val morph by animateFloatAsState(if (active) 1f else 0f, ExpressiveSprings.bouncy(), label = "badgeMorph")
 
     val level by animateFloatAsState(
@@ -175,6 +178,21 @@ fun EntityTile(
     // How far a scrub has turned the badge, like a wheel under the finger (read in draw only).
     val scrubTurn = remember { mutableFloatStateOf(0f) }
     var pressed by remember { mutableStateOf(false) }
+    // M3E's big shapes: a tile is a full pill while off, squares up a little when on (as an
+    // expressive toggle button does when selected), and further under the finger, springing
+    // back round on release. Pressed and scrubbing it's at its squarest, so the level fill
+    // reads as a dimmer slide. A fraction of fully round; read only in the layer and in draw.
+    val roundness = animateFloatAsState(
+        when {
+            scrubbing -> 0.5f
+            pressed -> 0.38f
+            active -> 0.7f
+            else -> 1f
+        },
+        if (pressed || scrubbing) ExpressiveSprings.fastSpatial() else ExpressiveSprings.bouncy(),
+        label = "tileRoundness",
+    )
+    val border = selectionBorder(selected, content)
     val pressScale by animateFloatAsState(
         when {
             scrubbing -> 1.03f
@@ -266,18 +284,27 @@ fun EntityTile(
                 scaleX = s; scaleY = s
                 if (editing) rotationZ = sin((wiggle.floatValue * 2.2f + wigglePhase) * 6.283f) * 1.6f
                 alpha = if (unavailable) 0.55f else 1f
+                shape = tileShape(roundness.value)
+                clip = true
             }
-            .clip(RoundedCornerShape(corner))
             .background(container)
-            // Outlines the tile whose controls are open in the pane beside (wide windows).
-            .then(selectionBorder(selected, content)?.let { Modifier.border(it, RoundedCornerShape(corner)) } ?: Modifier)
-            .drawBehind {
-                // The level fill: brightness or fan speed, left to right.
+            .drawWithContent {
+                // The level fill: brightness or fan speed, left to right. Straight-edged, its
+                // leading end following the tile's round cap, like liquid in a pill.
                 if (canScrub && level > 0.001f) {
-                    drawRoundRect(
+                    drawRect(
                         badge.copy(alpha = if (scrubbing) 0.32f else 0.2f),
                         size = Size(size.width * level, size.height),
-                        cornerRadius = CornerRadius(corner.toPx()),
+                    )
+                }
+                drawContent()
+                // Outlines the tile whose controls are open in the pane beside (wide windows).
+                // Twice the width, as the layer's clip shaves off the outer half.
+                if (border != null) {
+                    drawOutline(
+                        tileShape(roundness.value).createOutline(size, layoutDirection, this),
+                        border.brush,
+                        style = Stroke(border.width.toPx() * 2),
                     )
                 }
             }
@@ -395,7 +422,9 @@ fun EntityTile(
                 }
             }
             .heightIn(min = minHeight)
-            .padding(14.dp),
+            // A little more room at the ends than top and bottom, so the badge sits concentric
+            // in the round cap and the text stays clear of the far one.
+            .padding(start = 18.dp, end = 20.dp, top = 14.dp, bottom = 14.dp),
         contentAlignment = Alignment.CenterStart,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
