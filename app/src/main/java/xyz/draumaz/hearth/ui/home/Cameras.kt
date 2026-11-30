@@ -471,7 +471,8 @@ fun CameraFullscreen(
                         .align(Alignment.BottomCenter)
                         .graphicsLayer { alpha = 1f - (progress() * 4f).coerceAtMost(1f) }
                         .windowInsetsPadding(WindowInsets.safeDrawing)
-                        .padding(bottom = 32.dp),
+                        // The pad adds its own touch margin.
+                        .padding(bottom = 32.dp - PadMargin),
                 )
             }
         }

@@ -112,7 +112,20 @@ fun PtzPad(ptz: Ptz, onMove: (PtzMove) -> Unit, modifier: Modifier = Modifier) {
         }
     }
 
-    Row(modifier, horizontalArrangement = Arrangement.spacedBy(20.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(
+        modifier
+            // The full-screen viewer zooms on a double-tap and pinches/drags anywhere, so two quick
+            // nudges would also zoom the picture. Swallow every touch on the pad and a margin
+            // around it; the buttons inside have already seen them (children go first).
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) awaitPointerEvent().changes.forEach { it.consume() }
+                }
+            }
+            .padding(PadMargin),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         if (ptz.canPanTilt) {
             Box(
                 Modifier
@@ -130,17 +143,17 @@ fun PtzPad(ptz: Ptz, onMove: (PtzMove) -> Unit, modifier: Modifier = Modifier) {
                     modifier = Modifier.matchParentSize(),
                 )
                 val ink = colors.onPrimaryContainer
-                PadButton(ptz, PtzMove.Up, Icons.Rounded.KeyboardArrowUp, "Tilt up", nudge, ink, Modifier.align(Alignment.TopCenter).padding(top = 14.dp))
-                PadButton(ptz, PtzMove.Down, Icons.Rounded.KeyboardArrowDown, "Tilt down", nudge, ink, Modifier.align(Alignment.BottomCenter).padding(bottom = 14.dp))
-                PadButton(ptz, PtzMove.Left, Icons.Rounded.KeyboardArrowLeft, "Pan left", nudge, ink, Modifier.align(Alignment.CenterStart).padding(start = 14.dp))
-                PadButton(ptz, PtzMove.Right, Icons.Rounded.KeyboardArrowRight, "Pan right", nudge, ink, Modifier.align(Alignment.CenterEnd).padding(end = 14.dp))
+                PadButton(ptz, PtzMove.Up, Icons.Rounded.KeyboardArrowUp, "Tilt up", nudge, ink, Modifier.align(Alignment.TopCenter).padding(top = 12.dp))
+                PadButton(ptz, PtzMove.Down, Icons.Rounded.KeyboardArrowDown, "Tilt down", nudge, ink, Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp))
+                PadButton(ptz, PtzMove.Left, Icons.Rounded.KeyboardArrowLeft, "Pan left", nudge, ink, Modifier.align(Alignment.CenterStart).padding(start = 12.dp))
+                PadButton(ptz, PtzMove.Right, Icons.Rounded.KeyboardArrowRight, "Pan right", nudge, ink, Modifier.align(Alignment.CenterEnd).padding(end = 12.dp))
                 if (ptz[PtzMove.Home] != null) {
                     PadButton(ptz, PtzMove.Home, Icons.Rounded.CenterFocusStrong, "Home position", nudge, ink, Modifier.align(Alignment.Center), repeat = false)
                 }
             }
         }
         if (ptz.canZoom) {
-            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 for ((move, icon, label, sign) in listOf(
                     Quad(PtzMove.ZoomIn, Icons.Rounded.ZoomIn, "Zoom in", 1f),
                     Quad(PtzMove.ZoomOut, Icons.Rounded.ZoomOut, "Zoom out", -1f),
@@ -182,8 +195,11 @@ private data class Quad(val move: PtzMove, val icon: ImageVector, val label: Str
 private val KickSpring = spring<Float>(dampingRatio = 0.45f, stiffness = Spring.StiffnessLow)
 
 /** Lexeme's 80dp scallop, grown to hold four arrows with room to thumb them. */
-private val DialSize = 232.dp
-private val ZoomSize = 88.dp
+private val DialSize = 200.dp
+private val ZoomSize = 76.dp
+
+/** How far past the glass touches are kept from the picture behind. */
+internal val PadMargin = 12.dp
 
 /** Nickel's add-button tint strength, so the glass holds its own over a bright picture. */
 private const val GlassTint = 0.5f
@@ -207,7 +223,7 @@ private fun PadButton(
     val scale by animateFloatAsState(if (pressed) 0.84f else 1f, ExpressiveSprings.fastSpatial(), label = "ptzPress")
     Box(
         modifier
-            .size(60.dp)
+            .size(52.dp)
             .graphicsLayer { scaleX = scale; scaleY = scale; alpha = if (enabled) 1f else 0.3f }
             .background(if (pressed) ink.copy(alpha = 0.14f) else Color.Transparent, CircleShape)
             .then(
@@ -234,7 +250,7 @@ private fun PadButton(
             ),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(icon, label, tint = ink, modifier = Modifier.size(34.dp))
+        Icon(icon, label, tint = ink, modifier = Modifier.size(30.dp))
     }
 }
 
