@@ -61,8 +61,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.BottomSheetDefaults
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.ToggleButton
@@ -70,7 +68,6 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -106,12 +103,7 @@ import xyz.draumaz.hearth.ha.EntityState
 import xyz.draumaz.hearth.ui.HearthViewModel
 import xyz.draumaz.hearth.ui.components.BulbIcon
 import xyz.draumaz.hearth.ui.components.ExpressiveSprings
-import xyz.draumaz.hearth.ui.components.GlassDefaults
-import xyz.draumaz.hearth.ui.components.GlassSupported
-import xyz.draumaz.hearth.ui.components.LocalSheetBackdrop
-import xyz.draumaz.hearth.ui.components.sheetContentFor
-import xyz.draumaz.hearth.ui.components.sheetHandleFor
-import xyz.draumaz.hearth.ui.components.glassContainer
+import xyz.draumaz.hearth.ui.components.GlassBottomSheet
 import xyz.draumaz.hearth.ui.components.formatNumber
 import xyz.draumaz.hearth.ui.components.icon
 import xyz.draumaz.hearth.ui.components.lockSwing
@@ -139,18 +131,8 @@ internal val LocalCompactControls = staticCompositionLocalOf { false }
  */
 @Composable
 fun ControlSheet(entityId: String, vm: HearthViewModel, onDismiss: () -> Unit) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val backdrop = LocalSheetBackdrop.current?.takeIf { GlassSupported }
-    if (backdrop != null) DisposableEffect(backdrop) { onDispose { backdrop.clear() } }
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = if (backdrop != null) glassContainer().copy(alpha = GlassDefaults.CardTint) else BottomSheetDefaults.ContainerColor,
-        dragHandle = { Box(Modifier.sheetHandleFor(backdrop)) { BottomSheetDefaults.DragHandle() } },
-    ) {
-        Box(Modifier.fillMaxWidth().sheetContentFor(backdrop)) {
-            ControlContent(entityId, vm, Modifier.padding(bottom = 24.dp).windowInsetsPadding(WindowInsets.navigationBars))
-        }
+    GlassBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        ControlContent(entityId, vm, Modifier.padding(bottom = 24.dp).windowInsetsPadding(WindowInsets.navigationBars))
     }
 }
 

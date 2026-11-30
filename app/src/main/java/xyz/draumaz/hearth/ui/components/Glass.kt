@@ -10,6 +10,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.BottomSheetDefaults
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SheetState
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -143,6 +149,29 @@ fun Modifier.sheetHandleFor(backdrop: SheetBackdrop?): Modifier =
 /** On a full-width box around a glass sheet's content: it gives the sheet's sides. */
 fun Modifier.sheetContentFor(backdrop: SheetBackdrop?): Modifier =
     if (backdrop == null) this else onGloballyPositioned { backdrop.onContent(it.positionOnScreen().x, it.size.width) }
+
+/**
+ * A [ModalBottomSheet] in the nav pill's glass where [LocalSheetBackdrop] gives it a pane to
+ * frost (see [SheetBackdrop]), and Material's solid sheet elsewhere. [content] sits in a
+ * full-width box, which is how the pane learns the sheet's sides.
+ */
+@Composable
+fun GlassBottomSheet(
+    onDismissRequest: () -> Unit,
+    sheetState: SheetState = rememberModalBottomSheetState(),
+    content: @Composable () -> Unit,
+) {
+    val backdrop = LocalSheetBackdrop.current?.takeIf { GlassSupported }
+    if (backdrop != null) DisposableEffect(backdrop) { onDispose { backdrop.clear() } }
+    ModalBottomSheet(
+        onDismissRequest = onDismissRequest,
+        sheetState = sheetState,
+        containerColor = if (backdrop != null) glassContainer().copy(alpha = GlassDefaults.CardTint) else BottomSheetDefaults.ContainerColor,
+        dragHandle = { Box(Modifier.sheetHandleFor(backdrop)) { BottomSheetDefaults.DragHandle() } },
+    ) {
+        Box(Modifier.fillMaxWidth().sheetContentFor(backdrop)) { content() }
+    }
+}
 
 /**
  * The frosted pane under a glass sheet: the nav pill's blur over whatever the app drew before it,

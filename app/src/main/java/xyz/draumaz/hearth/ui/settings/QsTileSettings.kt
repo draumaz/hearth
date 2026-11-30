@@ -27,7 +27,6 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
@@ -51,6 +50,7 @@ import xyz.draumaz.hearth.ha.EntityState
 import xyz.draumaz.hearth.tiles.EntityTileService
 import xyz.draumaz.hearth.tiles.TileIcons
 import xyz.draumaz.hearth.ui.HearthViewModel
+import xyz.draumaz.hearth.ui.components.GlassBottomSheet
 import xyz.draumaz.hearth.ui.components.icon
 import xyz.draumaz.hearth.ui.components.rememberHaptics
 
@@ -155,7 +155,7 @@ fun QsTilePicker(vm: HearthViewModel, slot: Int, onDismiss: () -> Unit) {
         fav.sortedBy { pinned.indexOf(it.entityId) } to
             rest.sortedWith(compareBy({ registry.areaOf(it.entityId)?.name ?: "~" }, { it.name.lowercase() }))
     }
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    GlassBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.padding(horizontal = 16.dp).navigationBarsPadding()) {
             Text("Quick Settings tile $slot", style = MaterialTheme.typography.titleLargeEmphasized, modifier = Modifier.padding(horizontal = 8.dp))
             OutlinedTextField(

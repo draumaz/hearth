@@ -28,7 +28,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
@@ -53,6 +52,7 @@ import xyz.draumaz.hearth.data.Settings
 import xyz.draumaz.hearth.ha.EntityState
 import xyz.draumaz.hearth.shared.CameraQualityPreset
 import xyz.draumaz.hearth.ui.HearthViewModel
+import xyz.draumaz.hearth.ui.components.GlassBottomSheet
 import xyz.draumaz.hearth.ui.components.icon
 import xyz.draumaz.hearth.ui.components.rememberHaptics
 import xyz.draumaz.hearth.ui.nicknamed
@@ -165,7 +165,7 @@ private fun WatchEntityPicker(entities: List<EntityState>, selected: List<String
             .filter { query.isBlank() || it.name.contains(query, ignoreCase = true) || it.entityId.contains(query, ignoreCase = true) }
             .sortedWith(compareBy({ it.entityId !in selected }, { it.name.lowercase() }))
     }
-    ModalBottomSheet(onDismissRequest = { onChange(picked); onDismiss() }) {
+    GlassBottomSheet(onDismissRequest = { onChange(picked); onDismiss() }) {
         Column(Modifier.padding(horizontal = 16.dp).navigationBarsPadding()) {
             Text("Watch buttons · ${picked.size}/$WatchTileMax", style = MaterialTheme.typography.titleLargeEmphasized, modifier = Modifier.padding(horizontal = 8.dp))
             OutlinedTextField(

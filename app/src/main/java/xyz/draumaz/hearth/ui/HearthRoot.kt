@@ -130,8 +130,13 @@ private fun MainShell(vm: HearthViewModel, panel: Boolean) {
     val devicesGrid = rememberLazyGridState()
     val settingsList = rememberLazyListState()
     val snackbar = remember { SnackbarHostState() }
-    // Where the control sheet is, so the app can frost what's under it (see SheetBackdrop).
+    // Where the control sheet, the tile picker and any sheet a tab opens (Settings' watch
+    // picker) are, so the app can frost what's under each (see SheetBackdrop). One apiece, in
+    // case a tile opens one over another.
     val sheetBackdrop = remember { SheetBackdrop() }
+    val pickerBackdrop = remember { SheetBackdrop() }
+    val tabBackdrop = remember { SheetBackdrop() }
+    val tilePick by vm.tilePick.collectAsStateWithLifecycle()
 
     // Idle spins hold still while anything scrolls (see LocalSpinPaused).
     val scrolling = remember {
@@ -172,7 +177,7 @@ private fun MainShell(vm: HearthViewModel, panel: Boolean) {
     val startBottom = if (split?.stacked == true) 16.dp else bottom
 
     SharedTransitionLayout(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
-        CompositionLocalProvider(LocalSharedScope provides this, LocalSpinPaused provides scrolling) {
+        CompositionLocalProvider(LocalSharedScope provides this, LocalSpinPaused provides scrolling, LocalSheetBackdrop provides tabBackdrop) {
             Box(Modifier.fillMaxSize()) {
                 AnimatedContent(
                     targetState = tab,
@@ -277,6 +282,11 @@ private fun MainShell(vm: HearthViewModel, panel: Boolean) {
                 if (GlassSupported && sheetFor != null && !controlsInPane) {
                     SheetBackdropPane(sheetBackdrop, BottomSheetDefaults.ExpandedShape)
                 }
+                if (GlassSupported && tilePick != null) {
+                    SheetBackdropPane(pickerBackdrop, BottomSheetDefaults.ExpandedShape)
+                }
+                // Empty until a tab's glass sheet reports where it is.
+                if (GlassSupported) SheetBackdropPane(tabBackdrop, BottomSheetDefaults.ExpandedShape)
             }
         }
     }
@@ -286,8 +296,10 @@ private fun MainShell(vm: HearthViewModel, panel: Boolean) {
     }
 
     // A Quick Settings tile's entity, chosen from Settings or from the unbound tile itself.
-    vm.tilePick.collectAsStateWithLifecycle().value?.let { slot ->
-        xyz.draumaz.hearth.ui.settings.QsTilePicker(vm, slot, onDismiss = { vm.pickTile(null) })
+    tilePick?.let { slot ->
+        CompositionLocalProvider(LocalSheetBackdrop provides pickerBackdrop) {
+            xyz.draumaz.hearth.ui.settings.QsTilePicker(vm, slot, onDismiss = { vm.pickTile(null) })
+        }
     }
 }
 
