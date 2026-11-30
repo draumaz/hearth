@@ -18,7 +18,8 @@ and plenty of springy motion and haptics so it feels alive under your thumb.
 - **Full-screen camera**: a live MJPEG stream that grows out of the card. Pinch to zoom, and swipe
   down to send it back home. Cameras that can pan and tilt get a frosted, turning scallop dial
   under the picture (Reolink-style PTZ buttons, ONVIF and Tapo Control are understood).
-- **Tiles**: tap to act (toggle a lamp, lock a door, run a scene), long-press for full controls.
+- **Tiles**: tap the icon to act (toggle a lamp, lock a door, run a scene), and anywhere else on
+  the tile for full controls.
   On a dimmable light or a fan, slide across the tile to set the level, with a firm detent at
   every 25%. The bulb warms and glows as it brightens, and a padlock swings as it locks.
 - **At a glance**: chips for your home's connection, lights left on (tap to turn them all off,

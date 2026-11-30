@@ -20,6 +20,7 @@ data class Settings(
     val cameraRefreshSec: Int = 3,
     /** Idle spinning and morphing of active tiles. Off holds everything still between touches. */
     val ambientMotion: Boolean = true,
+    val devicesByType: Boolean = true,
     val dynamicColor: Boolean = true,
     /** Display names the user gave cameras ("Apartment" for "Tapo C200 SD Stream (Direct)"). */
     val cameraNames: Map<String, String> = emptyMap(),
@@ -43,6 +44,7 @@ class SettingsStore(context: Context) {
             cameras = p[CAMERAS]?.split(SEP)?.filter { it.isNotBlank() },
             cameraRefreshSec = p[CAMERA_REFRESH] ?: 3,
             ambientMotion = p[AMBIENT] ?: true,
+            devicesByType = p[DEVICES_BY_TYPE] ?: true,
             dynamicColor = p[DYNAMIC] ?: true,
             cameraNames = p[CAMERA_NAMES].orEmpty().lineSequence().mapNotNull { line ->
                 line.split(TAB, limit = 2).takeIf { it.size == 2 && it[1].isNotBlank() }?.let { it[0] to it[1] }
@@ -77,6 +79,7 @@ class SettingsStore(context: Context) {
     suspend fun setWatchCameraQuality(preset: String) = store.edit { it[WATCH_QUALITY] = preset }
     suspend fun setCameraRefresh(sec: Int) = store.edit { it[CAMERA_REFRESH] = sec }
     suspend fun setAmbientMotion(on: Boolean) = store.edit { it[AMBIENT] = on }
+    suspend fun setDevicesByType(on: Boolean) = store.edit { it[DEVICES_BY_TYPE] = on }
     suspend fun setDynamicColor(on: Boolean) = store.edit { it[DYNAMIC] = on }
     suspend fun clear() = store.edit { it.clear() }
 
@@ -87,6 +90,7 @@ class SettingsStore(context: Context) {
         val CAMERAS = stringPreferencesKey("cameras")
         val CAMERA_REFRESH = intPreferencesKey("camera_refresh_sec")
         val AMBIENT = booleanPreferencesKey("ambient_motion")
+        val DEVICES_BY_TYPE = booleanPreferencesKey("devices_by_type")
         val DYNAMIC = booleanPreferencesKey("dynamic_color")
         val CAMERA_NAMES = stringPreferencesKey("camera_names")
         val WATCH_ENTITIES = stringPreferencesKey("watch_entities")

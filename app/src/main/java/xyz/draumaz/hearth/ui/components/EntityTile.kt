@@ -47,7 +47,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
@@ -81,14 +87,24 @@ private enum class Gesture { Tap, LongPress, Drag, Cancel }
 /** How close (as a fraction of the range) a scrub must come to a quarter mark to stick to it. */
 private const val DetentPull = 0.025f
 
+/** How far past the badge's edge a tap still counts as hitting it: about a fingertip. */
+private val BadgeHitSlop = 12.dp
+
+/** The badge's box in the tile's touch coordinates, from [tile, badge] as last placed. */
+private fun Array<LayoutCoordinates?>.badgeBounds(): Rect {
+    val tile = this[0]?.takeIf { it.isAttached } ?: return Rect.Zero
+    val badge = this[1]?.takeIf { it.isAttached } ?: return Rect.Zero
+    return tile.localBoundingBoxOf(badge, clipBounds = false)
+}
+
 private const val DegreesPerFullScrub = 200f
 
 /** Caps the coast after a flick, in degrees per second, for the same reason. */
 private const val MaxFlingDegrees = 720f
 
 /**
- * A device on the home page or in a room. A tap does the obvious thing (toggle, run, lock),
- * a long press opens its controls, and on a dimmable light a sideways drag scrubs the
+ * A device on the home page or in a room. A tap on the icon badge does the obvious thing
+ * (toggle, run, lock); a tap anywhere else, or a long press, opens its controls, and on a dimmable light a sideways drag scrubs the
  * brightness right on the tile, the level filling it from the left like a dimmer slide.
  *
  * [entity] null means Home Assistant doesn't know [entityId] (yet): the tile holds its place,
@@ -214,6 +230,16 @@ fun EntityTile(
         squish.animateTo(1f, ExpressiveSprings.jelly())
     }
 
+    // Where the badge sits within the tile, so a tap can tell the icon from the rest.
+    val placed = remember { arrayOfNulls<LayoutCoordinates>(2) } // [tile, badge]
+    val badgeSlop = with(LocalDensity.current) { BadgeHitSlop.toPx() }
+
+    fun open() {
+        val e = currentEntity ?: return
+        haptics.tap()
+        onOpen(e)
+    }
+
     fun tap() {
         val e = currentEntity ?: return
         if (e.state == "unavailable") { haptics.reject(); bump(0f, 0.97f); return }
@@ -249,6 +275,7 @@ fun EntityTile(
                     )
                 }
             }
+            .onPlaced { placed[0] = it }
             .then(
                 if (editing) Modifier else Modifier.pointerInput(canScrub) {
                     awaitEachGesture {
@@ -275,7 +302,10 @@ fun EntityTile(
                         } ?: Gesture.LongPress
 
                         when (gesture) {
-                            Gesture.Tap -> { pressed = false; tap() }
+                            Gesture.Tap -> {
+                                pressed = false
+                                if (placed.badgeBounds().inflate(badgeSlop).contains(down.position)) tap() else open()
+                            }
                             Gesture.Cancel -> pressed = false
                             Gesture.LongPress -> {
                                 pressed = false
@@ -352,8 +382,11 @@ fun EntityTile(
                 role = Role.Button
                 contentDescription = entity?.name ?: entityId
                 stateDescription = label
-                onClick { tap(); true }
+                onClick { open(); true }
                 onLongClick { currentEntity?.let(onOpen); true }
+                if (entity?.kind?.tapActs == true) {
+                    customActions = listOf(CustomAccessibilityAction(if (entity.kind == EntityKind.Activate) "Run" else "Toggle") { tap(); true })
+                }
             }
             .heightIn(min = 84.dp)
             .padding(14.dp),
@@ -363,6 +396,7 @@ fun EntityTile(
             Box(
                 Modifier
                     .size(46.dp)
+                    .onPlaced { placed[1] = it }
                     .drawBehind {
                         blooms.forEach { b ->
                             val p = b.value

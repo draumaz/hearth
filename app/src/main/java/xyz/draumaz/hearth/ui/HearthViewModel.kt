@@ -259,6 +259,7 @@ class HearthViewModel(private val app: HearthApp) : ViewModel() {
     fun setWatchCameraQuality(preset: String) = viewModelScope.launch { store.setWatchCameraQuality(preset) }
     fun setCameraRefresh(sec: Int) = viewModelScope.launch { store.setCameraRefresh(sec) }
     fun setAmbientMotion(on: Boolean) = viewModelScope.launch { store.setAmbientMotion(on) }
+    fun setDevicesByType(on: Boolean) = viewModelScope.launch { store.setDevicesByType(on) }
     fun setDynamicColor(on: Boolean) = viewModelScope.launch { store.setDynamicColor(on) }
 
     // ---------------------------------------------------------------------------------------

@@ -19,6 +19,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
+import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material3.AlertDialog
@@ -38,6 +39,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -59,6 +62,11 @@ fun SettingsScreen(vm: HearthViewModel, listState: LazyListState, topPadding: Dp
     val registry by vm.registry.collectAsStateWithLifecycle()
     val haptics = rememberHaptics()
     var confirmSignOut by remember { mutableStateOf(false) }
+    val uriHandler = LocalUriHandler.current
+    val context = LocalContext.current
+    val version = remember {
+        runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull()
+    }
     val s = settings ?: return
 
     val allCameras = remember(entities.keys, registry.hidden) {
@@ -168,6 +176,18 @@ fun SettingsScreen(vm: HearthViewModel, listState: LazyListState, topPadding: Dp
                 Spacer(Modifier.height(10.dp))
                 Text("Hearth", style = MaterialTheme.typography.titleMediumEmphasized)
                 Text("A native client for Home Assistant", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    listOfNotNull(version?.let { "Version $it" }, "by draumaz").joinToString(" · "),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(8.dp))
+                TextButton(onClick = { haptics.tap(); uriHandler.openUri(RepoUrl) }, shapes = ButtonDefaults.shapes()) {
+                    Icon(Icons.Rounded.Code, null, Modifier.size(ButtonDefaults.IconSize))
+                    Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+                    Text("Source on GitHub")
+                }
             }
         }
     }
@@ -182,6 +202,8 @@ fun SettingsScreen(vm: HearthViewModel, listState: LazyListState, topPadding: Dp
         )
     }
 }
+
+private const val RepoUrl = "https://github.com/draumaz/hearth"
 
 @Composable
 internal fun SectionTitle(text: String) {

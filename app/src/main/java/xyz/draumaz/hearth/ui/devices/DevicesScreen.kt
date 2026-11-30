@@ -28,6 +28,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -35,6 +36,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.material3.ToggleButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -68,9 +70,33 @@ private enum class Filter(val label: String, val matches: (EntityState) -> Boole
     Sensors("Sensors", { it.kind == EntityKind.Sensor && it.domain in SensorDomains }),
 }
 
+/** The sections of the by-type view, in the order they're listed. */
+private enum class TypeGroup(val label: String) {
+    Lights("Lights"), Switches("Switches"), Fans("Fans"), Climate("Climate"), Covers("Covers"),
+    Locks("Locks"), Media("Media"), Scenes("Scenes & scripts"), Cameras("Cameras"), Sensors("Sensors");
+
+    companion object {
+        fun of(kind: EntityKind) = when (kind) {
+            EntityKind.Light -> Lights
+            EntityKind.Toggle -> Switches
+            EntityKind.Fan -> Fans
+            EntityKind.Climate -> Climate
+            EntityKind.Cover -> Covers
+            EntityKind.Lock -> Locks
+            EntityKind.Media -> Media
+            EntityKind.Activate -> Scenes
+            EntityKind.Camera -> Cameras
+            EntityKind.Sensor -> Sensors
+        }
+    }
+}
+
 private val SensorDomains = setOf("sensor", "binary_sensor", "weather", "person", "device_tracker", "sun", "alarm_control_panel", "vacuum")
 
-/** Every device, room by room, the same tiles as Home. Search and filters narrow it down. */
+/**
+ * Every device, the same tiles as Home, grouped by type (lights together, locks together) or
+ * room by room. Search and filters narrow it down.
+ */
 @Composable
 fun DevicesScreen(
     vm: HearthViewModel,
@@ -89,15 +115,26 @@ fun DevicesScreen(
     val haptics = rememberHaptics()
     val tempUnit = config?.temperatureUnit ?: "°C"
     val pinned = settings?.pinned.orEmpty().toSet()
+    val byType = settings?.devicesByType ?: true
 
     // Grouping only depends on which entities exist and where, not their states, so it
     // isn't redone on every state change.
     val ids = entities.keys
-    val sections = remember(ids, registry, query, filter) {
+    val sections = remember(ids, registry, query, filter, byType) {
         val q = query.trim().lowercase()
         val visible = entities.values.filter { e ->
             e.entityId !in registry.hidden && filter.matches(e) &&
                 (q.isEmpty() || e.name.lowercase().contains(q) || e.entityId.contains(q))
+        }
+        if (byType) {
+            // Within a type, keep each room's devices together, in the registry's room order.
+            val roomOrder = registry.areas.withIndex().associate { (i, a) -> a.id to i }
+            val byGroup = visible.groupBy { TypeGroup.of(it.kind) }
+            return@remember TypeGroup.entries.mapNotNull { g ->
+                byGroup[g]?.sortedWith(
+                    compareBy<EntityState>({ roomOrder[registry.entityArea[it.entityId]] ?: Int.MAX_VALUE }, { it.name.lowercase() }),
+                )?.let { g.label to it.map { e -> e.entityId } }
+            }
         }
         val byArea = visible.groupBy { registry.entityArea[it.entityId] }
         val named = registry.areas.mapNotNull { area ->
@@ -116,7 +153,21 @@ fun DevicesScreen(
         modifier = Modifier.fillMaxSize(),
     ) {
         item(key = "title", span = { GridItemSpan(maxLineSpan) }) {
-            Text("Devices", style = MaterialTheme.typography.displaySmallEmphasized, modifier = Modifier.padding(start = 4.dp, top = 12.dp))
+            Row(Modifier.padding(start = 4.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Devices", style = MaterialTheme.typography.displaySmallEmphasized, modifier = Modifier.weight(1f))
+                Row(horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
+                    ToggleButton(
+                        checked = byType,
+                        onCheckedChange = { if (it) { haptics.tick(); vm.setDevicesByType(true) } },
+                        shapes = ButtonGroupDefaults.connectedLeadingButtonShapes(),
+                    ) { Text("Types") }
+                    ToggleButton(
+                        checked = !byType,
+                        onCheckedChange = { if (it) { haptics.tick(); vm.setDevicesByType(false) } },
+                        shapes = ButtonGroupDefaults.connectedTrailingButtonShapes(),
+                    ) { Text("Rooms") }
+                }
+            }
         }
         item(key = "search", span = { GridItemSpan(maxLineSpan) }) {
             TextField(
@@ -160,7 +211,7 @@ fun DevicesScreen(
             }
         }
         sections.forEach { (room, roomIds) ->
-            item(key = "room:$room", span = { GridItemSpan(maxLineSpan) }) {
+            item(key = "section:$room", span = { GridItemSpan(maxLineSpan) }) {
                 val active = roomIds.count { entities[it]?.isActive == true }
                 Row(Modifier.padding(start = 4.dp, top = 14.dp).animateItem(), verticalAlignment = Alignment.Bottom) {
                     Text(room, style = MaterialTheme.typography.titleLargeEmphasized)
