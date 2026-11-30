@@ -217,7 +217,7 @@ private fun MainShell(vm: HearthViewModel, panel: Boolean) {
                     val id = camera ?: lastCamera
                     val entity = id?.let { entities[it] }
                     if (id != null && entity != null) {
-                        CameraFullscreen(entity, vm, onClose = { camera = null }, modifier = Modifier.sharedCamera(id, this))
+                        CameraFullscreen(entity.nicknamed(vm.settings.collectAsStateWithLifecycle().value), vm, onClose = { camera = null }, modifier = Modifier.sharedCamera(id, this))
                     } else {
                         Box(Modifier.fillMaxSize().background(Color.Black))
                     }

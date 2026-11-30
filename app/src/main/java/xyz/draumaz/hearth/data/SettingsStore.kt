@@ -21,6 +21,8 @@ data class Settings(
     /** Idle spinning and morphing of active tiles. Off holds everything still between touches. */
     val ambientMotion: Boolean = true,
     val dynamicColor: Boolean = true,
+    /** Display names the user gave cameras ("Apartment" for "Tapo C200 SD Stream (Direct)"). */
+    val cameraNames: Map<String, String> = emptyMap(),
 )
 
 private val Context.dataStore by preferencesDataStore("hearth_settings")
@@ -35,12 +37,24 @@ class SettingsStore(context: Context) {
             cameraRefreshSec = p[CAMERA_REFRESH] ?: 3,
             ambientMotion = p[AMBIENT] ?: true,
             dynamicColor = p[DYNAMIC] ?: true,
+            cameraNames = p[CAMERA_NAMES].orEmpty().lineSequence().mapNotNull { line ->
+                line.split(TAB, limit = 2).takeIf { it.size == 2 && it[1].isNotBlank() }?.let { it[0] to it[1] }
+            }.toMap(),
         )
     }.distinctUntilChanged()
 
     suspend fun setPinned(ids: List<String>) = store.edit { it[PINNED] = ids.joinToString(SEP) }
     suspend fun setCameras(ids: List<String>?) = store.edit {
         if (ids == null) it.remove(CAMERAS) else it[CAMERAS] = ids.joinToString(SEP)
+    }
+    /** A blank [name] clears the nickname, going back to Home Assistant's name. */
+    suspend fun setCameraName(id: String, name: String?) = store.edit { p ->
+        val names = p[CAMERA_NAMES].orEmpty().lineSequence()
+            .filter { it.isNotBlank() && it.substringBefore(TAB) != id }
+            .toMutableList()
+        val clean = name?.replace(Regex("[\\t\\n\\r]+"), " ")?.trim()
+        if (!clean.isNullOrEmpty()) names += "$id$TAB$clean"
+        if (names.isEmpty()) p.remove(CAMERA_NAMES) else p[CAMERA_NAMES] = names.joinToString(SEP)
     }
     suspend fun setCameraRefresh(sec: Int) = store.edit { it[CAMERA_REFRESH] = sec }
     suspend fun setAmbientMotion(on: Boolean) = store.edit { it[AMBIENT] = on }
@@ -49,10 +63,12 @@ class SettingsStore(context: Context) {
 
     private companion object {
         const val SEP = "\n"
+        const val TAB = "\t"
         val PINNED = stringPreferencesKey("pinned")
         val CAMERAS = stringPreferencesKey("cameras")
         val CAMERA_REFRESH = intPreferencesKey("camera_refresh_sec")
         val AMBIENT = booleanPreferencesKey("ambient_motion")
         val DYNAMIC = booleanPreferencesKey("dynamic_color")
+        val CAMERA_NAMES = stringPreferencesKey("camera_names")
     }
 }

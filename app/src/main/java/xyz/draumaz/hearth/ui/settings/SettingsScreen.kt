@@ -47,6 +47,7 @@ import xyz.draumaz.hearth.ha.ConnectionState
 import xyz.draumaz.hearth.ui.HearthViewModel
 import xyz.draumaz.hearth.ui.components.HearthMark
 import xyz.draumaz.hearth.ui.components.rememberHaptics
+import xyz.draumaz.hearth.ui.nicknamed
 
 @Composable
 fun SettingsScreen(vm: HearthViewModel, listState: LazyListState, topPadding: Dp, bottomPadding: Dp) {
@@ -130,7 +131,7 @@ fun SettingsScreen(vm: HearthViewModel, listState: LazyListState, topPadding: Dp
         if (allCameras.isNotEmpty()) {
             items(allCameras, key = { it.entityId }) { cam ->
                 val on = chosen?.contains(cam.entityId) ?: true
-                SwitchRow(cam.name, on, icon = { Icon(Icons.Rounded.Videocam, null) }) { checked ->
+                SwitchRow(cam.nicknamed(settings).name, on, icon = { Icon(Icons.Rounded.Videocam, null) }) { checked ->
                     haptics.toggle(checked)
                     val current = chosen ?: allCameras.map { it.entityId }
                     vm.setCameras(if (checked) current + cam.entityId else current - cam.entityId)

@@ -312,6 +312,8 @@ fun CameraFullscreen(
     val widthPx = with(LocalDensity.current) { 1600.dp.roundToPx() }.coerceAtMost(1920)
     val haptics = rememberHaptics()
     val scope = rememberCoroutineScope()
+    val registry by vm.registry.collectAsStateWithLifecycle()
+    val ptz = remember(camera.entityId, registry) { vm.ptz(camera.entityId) }
 
     LaunchedEffect(camera.entityId, resumed) {
         if (!resumed) return@LaunchedEffect
@@ -455,6 +457,19 @@ fun CameraFullscreen(
                 FilledTonalIconButton(onClick = { haptics.tap(); onClose() }, shapes = IconButtonDefaults.shapes()) {
                     Icon(Icons.Rounded.Close, "Close")
                 }
+            }
+
+            // Pan/tilt/zoom, when the camera's integration offers it, under the picture.
+            ptz?.let {
+                PtzPad(
+                    it,
+                    onMove = { move -> it[move]?.let(vm::nudge) },
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .graphicsLayer { alpha = 1f - (progress() * 4f).coerceAtMost(1f) }
+                        .windowInsetsPadding(WindowInsets.safeDrawing)
+                        .padding(bottom = 32.dp),
+                )
             }
         }
     }

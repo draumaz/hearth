@@ -142,6 +142,9 @@ data class Registry(
     val areas: List<Area> = emptyList(),
     val entityArea: Map<String, String> = emptyMap(),
     val hidden: Set<String> = emptySet(),
+    /** Entity id → its device, and → the integration that provides it (e.g. "onvif"). */
+    val entityDevice: Map<String, String> = emptyMap(),
+    val entityPlatform: Map<String, String> = emptyMap(),
 ) {
     fun areaOf(entityId: String): Area? = entityArea[entityId]?.let { id -> areas.firstOrNull { it.id == id } }
 }

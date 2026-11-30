@@ -90,24 +90,27 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.graphics.shapes.Morph
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import java.time.Instant
+import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 import xyz.draumaz.hearth.ha.EntityKind
 import xyz.draumaz.hearth.ha.EntityState
 import xyz.draumaz.hearth.ui.HearthViewModel
+import xyz.draumaz.hearth.ui.components.BulbIcon
 import xyz.draumaz.hearth.ui.components.ExpressiveSprings
 import xyz.draumaz.hearth.ui.components.formatNumber
 import xyz.draumaz.hearth.ui.components.icon
+import xyz.draumaz.hearth.ui.components.lockSwing
 import xyz.draumaz.hearth.ui.components.morphBackground
 import xyz.draumaz.hearth.ui.components.pressScale
 import xyz.draumaz.hearth.ui.components.pretty
 import xyz.draumaz.hearth.ui.components.rememberHaptics
+import xyz.draumaz.hearth.ui.components.rememberLockSwing
 import xyz.draumaz.hearth.ui.components.rememberSpin
 import xyz.draumaz.hearth.ui.components.sensorValue
 import xyz.draumaz.hearth.ui.components.stateLabel
 import xyz.draumaz.hearth.ui.components.tileColors
 import xyz.draumaz.hearth.ui.theme.HearthTheme
-import java.time.Instant
-import kotlin.math.roundToInt
 
 /** A long press's controls for [entityId], following its live state while open. */
 @Composable
@@ -119,6 +122,8 @@ fun ControlSheet(entityId: String, vm: HearthViewModel, onDismiss: () -> Unit) {
     val entity = entities[entityId]
     val tempUnit = config?.temperatureUnit ?: "°C"
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    // A light's level while its slider is held, so the header's bulb warms with the finger.
+    var liveLevel by remember { mutableStateOf<Float?>(null) }
 
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
         Column(
@@ -139,6 +144,7 @@ fun ControlSheet(entityId: String, vm: HearthViewModel, onDismiss: () -> Unit) {
                 subtitle = listOfNotNull(registry.areaOf(entityId)?.name, entity.stateLabel(tempUnit)).joinToString(" · "),
                 pinned = settings?.pinned?.contains(entityId) == true,
                 onPin = { vm.togglePin(entityId) },
+                level = liveLevel ?: if (entity.state == "on") entity.brightness ?: (if (entity.optimistic) 0f else 1f) else 0f,
             )
             Spacer(Modifier.height(24.dp))
             if (entity.state == "unavailable") {
@@ -146,7 +152,7 @@ fun ControlSheet(entityId: String, vm: HearthViewModel, onDismiss: () -> Unit) {
                 return@Column
             }
             when (entity.kind) {
-                EntityKind.Light -> LightControls(entity, vm)
+                EntityKind.Light -> LightControls(entity, vm, onLive = { liveLevel = it })
                 EntityKind.Fan -> FanControls(entity, vm)
                 EntityKind.Cover -> CoverControls(entity, vm)
                 EntityKind.Lock -> LockControls(entity, vm)
@@ -161,7 +167,7 @@ fun ControlSheet(entityId: String, vm: HearthViewModel, onDismiss: () -> Unit) {
 }
 
 @Composable
-private fun SheetHeader(entity: EntityState, subtitle: String, pinned: Boolean, onPin: () -> Unit) {
+private fun SheetHeader(entity: EntityState, subtitle: String, pinned: Boolean, onPin: () -> Unit, level: Float) {
     val colors = tileColors(entity, MaterialTheme.colorScheme, HearthTheme.dark)
     val badge by animateColorAsState(colors.badge, ExpressiveSprings.defaultEffects(), label = "hdrBadge")
     val onBadge by animateColorAsState(colors.onBadge, ExpressiveSprings.defaultEffects(), label = "hdrOnBadge")
@@ -171,10 +177,15 @@ private fun SheetHeader(entity: EntityState, subtitle: String, pinned: Boolean, 
     val haptics = rememberHaptics()
     val starSpin = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
+    val bulb by animateFloatAsState(level, ExpressiveSprings.fastEffects(), label = "hdrBulb")
+    val swing = rememberLockSwing(entity)
 
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(56.dp).morphBackground({ badge }, { shapes }, { morph }, { spin }), contentAlignment = Alignment.Center) {
-            Icon(entity.icon(), null, tint = onBadge, modifier = Modifier.size(28.dp))
+            when (entity.kind) {
+                EntityKind.Light -> BulbIcon(entity.icon(), level = { bulb }, ink = onBadge, modifier = Modifier.size(28.dp))
+                else -> Icon(entity.icon(), null, tint = onBadge, modifier = Modifier.size(28.dp).lockSwing(swing))
+            }
         }
         Spacer(Modifier.width(16.dp))
         Column(Modifier.weight(1f)) {
@@ -211,14 +222,15 @@ private fun BigPercent(value: Float, on: Boolean) {
 }
 
 @Composable
-private fun LightControls(e: EntityState, vm: HearthViewModel) {
+private fun LightControls(e: EntityState, vm: HearthViewModel, onLive: (Float?) -> Unit) {
     if (!e.supportsBrightness) {
         BigToggle(e.state == "on", { vm.setOn(e, it) }, e.icon(), fill = tileColors(e, MaterialTheme.colorScheme, HearthTheme.dark).badge)
         return
     }
     val on = e.state == "on"
     var live by remember { mutableStateOf<Float?>(null) }
-    val brightness = if (on) e.brightness ?: 1f else 0f
+    // As on the tile: a guessed "on" without a level yet doesn't flash 100%.
+    val brightness = if (on) e.brightness ?: (if (e.optimistic) 0f else 1f) else 0f
     val shownValue = live ?: brightness
     val fill = e.rgb?.let { Color(0xFF000000 or it.toLong()) } ?: MaterialTheme.colorScheme.primary
 
@@ -228,12 +240,14 @@ private fun LightControls(e: EntityState, vm: HearthViewModel) {
         value = brightness,
         onValueChange = { v, final ->
             live = if (final) null else v
+            onLive(live)
             vm.setBrightness(e, v, final)
         },
         fill = fill,
         track = MaterialTheme.colorScheme.surfaceContainerHighest,
         icon = e.icon(),
         iconTint = if (fill.luminanceSafe() > 0.5f) Color(0xFF1F1A17) else Color.White,
+        bulb = true,
         description = "${e.name} brightness",
     )
     Spacer(Modifier.height(20.dp))
@@ -392,6 +406,7 @@ private fun LockControls(e: EntityState, vm: HearthViewModel) {
     val shapes = remember { Morph(MaterialShapes.Circle, MaterialShapes.Cookie12Sided) }
     val interaction = remember { MutableInteractionSource() }
     val busy = e.state == "locking" || e.state == "unlocking"
+    val swing = rememberLockSwing(e)
     Box(
         Modifier
             .size(180.dp)
@@ -404,7 +419,7 @@ private fun LockControls(e: EntityState, vm: HearthViewModel) {
         contentAlignment = Alignment.Center,
     ) {
         AnimatedContent(e.icon(), transitionSpec = { (scaleIn(ExpressiveSprings.fastSpatial(), 0.5f) + fadeIn()) togetherWith (scaleOut(ExpressiveSprings.fastSpatial(), 0.5f) + fadeOut()) }, label = "lockIcon") {
-            Icon(it, null, tint = content, modifier = Modifier.size(72.dp))
+            Icon(it, null, tint = content, modifier = Modifier.size(72.dp).lockSwing(swing))
         }
     }
     Spacer(Modifier.height(16.dp))

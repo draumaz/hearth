@@ -32,6 +32,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -90,6 +92,13 @@ class HaRepository(
 
     // Touched only on stateDispatcher.
     private val working = HashMap<String, EntityState>()
+
+    /**
+     * Each light's last brightness while on. Home Assistant drops the attribute when a light
+     * turns off, so a guessed "on" would otherwise have no level and show as 100% until the
+     * real state arrives. Touched only on [stateDispatcher].
+     */
+    private val lastBrightness = HashMap<String, JsonElement>()
     private val dirty = Channel<Unit>(Channel.CONFLATED)
     private val retrySignal = Channel<Unit>(Channel.CONFLATED)
 
@@ -237,7 +246,7 @@ class HaRepository(
         val states = (statesJob.await() as? JsonArray).orEmpty().mapNotNull { (it as? JsonObject)?.let(EntityState::fromJson) }
         withContext(stateDispatcher) {
             working.clear()
-            states.forEach { working[it.entityId] = it }
+            states.forEach { working[it.entityId] = it; rememberBrightness(it) }
             _entities.value = HashMap(working)
         }
         _loaded.value = true
@@ -260,16 +269,20 @@ class HaRepository(
         }.toMap()
         val entityArea = HashMap<String, String>()
         val hidden = HashSet<String>()
+        val entityDevice = HashMap<String, String>()
+        val entityPlatform = HashMap<String, String>()
         (entitiesJob.await() as? JsonArray).orEmpty().forEach { el ->
             val o = el as? JsonObject ?: return@forEach
             val id = o.string("entity_id") ?: return@forEach
             val area = o.string("area_id") ?: o.string("device_id")?.let(deviceArea::get)
             if (area != null) entityArea[id] = area
+            o.string("device_id")?.let { entityDevice[id] = it }
+            o.string("platform")?.let { entityPlatform[id] = it }
             if (o.string("hidden_by") != null || o.string("entity_category") != null || o.string("disabled_by") != null) {
                 hidden += id
             }
         }
-        Registry(areas, entityArea, hidden)
+        Registry(areas, entityArea, hidden, entityDevice, entityPlatform)
     }
 
     private suspend fun handleEvent(msg: JsonObject) {
@@ -289,6 +302,20 @@ class HaRepository(
         // A buffered event from before the snapshot; the optimistic guess never blocks a real state.
         if (current != null && !current.optimistic && state.lastUpdated < current.lastUpdated) return
         working[state.entityId] = state
+        rememberBrightness(state)
+    }
+
+    private fun rememberBrightness(state: EntityState) {
+        if (state.domain != "light") return
+        state.attributes["brightness"]?.takeIf { it !is JsonNull }?.let { lastBrightness[state.entityId] = it }
+    }
+
+    /** A guessed "on" for a light gets back the brightness it had when last on. */
+    private fun recallBrightness(guess: EntityState): EntityState {
+        if (guess.domain != "light" || guess.state != "on") return guess
+        if (guess.attributes["brightness"].let { it != null && it !is JsonNull }) return guess
+        val level = lastBrightness[guess.entityId] ?: return guess
+        return guess.copy(attributes = JsonObject(guess.attributes + ("brightness" to level)))
     }
 
     // ---------------------------------------------------------------------------------------
@@ -312,7 +339,7 @@ class HaRepository(
                 val out = HashMap<String, Pair<EntityState, EntityState>>()
                 for (id in entityIds) {
                     val prev = working[id] ?: continue
-                    val guess = predict(prev)?.copy(optimistic = true) ?: continue
+                    val guess = predict(prev)?.let(::recallBrightness)?.copy(optimistic = true) ?: continue
                     working[id] = guess
                     out[id] = prev to guess
                 }

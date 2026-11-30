@@ -40,6 +40,14 @@ adb shell am start -n xyz.draumaz.hearth.debug/xyz.draumaz.hearth.MainActivity
   live state and calls the same optimistic `call()` as the app, and holds the session open
   (`HaRepository.hold()`) while the panel is up. A long press deep-links into the entity's
   controls via `MainActivity.EXTRA_ENTITY`. Locks and garage/gate/door covers require unlock.
+  Its `PanelActivity` (the real app in the QS panel) stops drawing as SystemUI dismisses it:
+  SystemUI's slide is followed by the shell's default task slide, which no animation override
+  reaches, so an invisible window is the only way to keep it from showing.
+- `ha/Ptz` — camera pan/tilt/zoom, which HA has no service for: direction-named buttons on the
+  camera's device first, then `onvif.ptz` / `tapo_control.ptz` by the camera's platform (from the
+  entity registry). Shown as the glass dial (`ui/home/PtzPad`) in the full-screen camera.
+- Camera nicknames live in `Settings.cameraNames`; `EntityState.nicknamed(settings)` applies them
+  wherever a camera is shown on Home.
 - `ui/HearthRoot` — connect screen vs. shell; tabs in an `AnimatedContent`, the nav pill, the
   control sheet, and the full-screen camera (shared bounds from the hero card).
 
@@ -50,7 +58,8 @@ adb shell am start -n xyz.draumaz.hearth.debug/xyz.draumaz.hearth.MainActivity
 - Idle spins use `rememberSpin` (from Lexeme): they slam to a stop while lists scroll
   (`LocalSpinPaused`) and when ambient motion is off (`LocalAmbientMotion`), and request no
   frames while stopped.
-- Haptics go through `Haptics` (`rememberHaptics()`): tick, toggle, thud, rise, spin, reject.
+- Haptics go through `Haptics` (`rememberHaptics()`): tick, notch, toggle, thud, rise, spin,
+  reject. Tile scrubs move in 1% steps with a detent (`notch`) at each quarter.
   Use the vocabulary rather than raw `HapticFeedbackType`s so the feel stays consistent.
 - The navigation pill (`ui/components/NavPill.kt`) is Sustenance's, adapted from Kestrel's floating
   nav (MIT: keep the notice above `KestrelNavButton`). Glass (`Glass.kt`) is shared with

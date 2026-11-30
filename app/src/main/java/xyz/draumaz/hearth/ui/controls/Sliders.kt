@@ -55,12 +55,13 @@ import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import xyz.draumaz.hearth.ui.components.ExpressiveSprings
-import xyz.draumaz.hearth.ui.components.rememberHaptics
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import xyz.draumaz.hearth.ui.components.BulbIcon
+import xyz.draumaz.hearth.ui.components.ExpressiveSprings
+import xyz.draumaz.hearth.ui.components.rememberHaptics
 
 /**
  * Holds a control's own value while the finger is on it (and for a moment after), so Home
@@ -102,6 +103,8 @@ fun PillSlider(
     icon: ImageVector? = null,
     iconTint: Color = Color.White,
     description: String = "",
+    /** Draw [icon] as a light bulb that warms with the value. */
+    bulb: Boolean = false,
 ) {
     val haptics = rememberHaptics()
     val scope = rememberCoroutineScope()
@@ -186,7 +189,9 @@ fun PillSlider(
             },
         contentAlignment = Alignment.BottomCenter,
     ) {
-        if (icon != null) {
+        if (icon != null && bulb) {
+            BulbIcon(icon, level = { shown }, ink = if (shown > 0.12f) iconTint else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 22.dp).size(30.dp))
+        } else if (icon != null) {
             Icon(icon, null, tint = if (shown > 0.12f) iconTint else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 22.dp).size(30.dp))
         }
     }

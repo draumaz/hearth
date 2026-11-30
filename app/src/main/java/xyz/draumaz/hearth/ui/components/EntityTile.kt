@@ -35,8 +35,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -48,6 +48,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.changedToUp
@@ -63,13 +64,13 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.graphics.shapes.Morph
+import kotlin.math.abs
+import kotlin.math.roundToInt
+import kotlin.math.sin
 import kotlinx.coroutines.launch
 import xyz.draumaz.hearth.ha.EntityKind
 import xyz.draumaz.hearth.ha.EntityState
 import xyz.draumaz.hearth.ui.theme.HearthTheme
-import kotlin.math.abs
-import kotlin.math.roundToInt
-import kotlin.math.sin
 
 private enum class Gesture { Tap, LongPress, Drag, Cancel }
 
@@ -77,6 +78,9 @@ private enum class Gesture { Tap, LongPress, Drag, Cancel }
  * A scrub across the whole range turns the badge this far: just over half a turn. Faster and
  * the nine lobes strobe into a blur, losing the sense of the wheel following the finger.
  */
+/** How close (as a fraction of the range) a scrub must come to a quarter mark to stick to it. */
+private const val DetentPull = 0.025f
+
 private const val DegreesPerFullScrub = 200f
 
 /** Caps the coast after a flick, in degrees per second, for the same reason. */
@@ -106,21 +110,14 @@ fun EntityTile(
     val haptics = rememberHaptics()
     val scope = rememberCoroutineScope()
 
-    val active = entity?.isActive == true
     val unavailable = entity == null || entity.state == "unavailable"
-    val colors = tileColors(entity, scheme, dark)
-    val container by animateColorAsState(colors.container, ExpressiveSprings.defaultEffects(), label = "tileContainer")
-    val content by animateColorAsState(colors.content, ExpressiveSprings.defaultEffects(), label = "tileContent")
-    val badge by animateColorAsState(colors.badge, ExpressiveSprings.defaultEffects(), label = "tileBadge")
-    val onBadge by animateColorAsState(colors.onBadge, ExpressiveSprings.defaultEffects(), label = "tileOnBadge")
-    val corner by animateDpAsState(if (active) 32.dp else 24.dp, ExpressiveSprings.bouncy(), label = "tileCorner")
-    val morph by animateFloatAsState(if (active) 1f else 0f, ExpressiveSprings.bouncy(), label = "badgeMorph")
-
     // The light's level, which a scrub overrides until Home Assistant catches up.
     val canScrub = onScrub != null && entity != null && !unavailable &&
         ((entity.kind == EntityKind.Light && entity.supportsBrightness) || (entity.kind == EntityKind.Fan && entity.supportsFanSpeed))
     val reported = when (entity?.kind) {
-        EntityKind.Light -> if (entity.state == "on") entity.brightness ?: 1f else 0f
+        // A guessed "on" with no level yet (a light not seen on since the app started) stays
+        // dark until Home Assistant says how bright, rather than flashing full.
+        EntityKind.Light -> if (entity.state == "on") entity.brightness ?: (if (entity.optimistic) 0f else 1f) else 0f
         EntityKind.Fan -> if (entity.state == "on") entity.percentage ?: 1f else 0f
         else -> 0f
     }
@@ -131,8 +128,24 @@ fun EntityTile(
         val wait = heldUntil - System.currentTimeMillis()
         if (wait > 0) { kotlinx.coroutines.delay(wait); heldUntil = 0L }
     }
+    // While a scrub (or its hold) is in charge, the tile looks the way the finger says: lit as
+    // soon as it leaves 0 %, dark the moment it reaches it, without waiting for the light to
+    // report back. Taps and everything else still go by the real state.
+    val held = scrubbing || System.currentTimeMillis() < heldUntil
+    val active = if (held) scrubValue > 0f else entity?.isActive == true
+    val shown = entity?.takeIf { it.isActive != active }?.copy(state = if (active) "on" else "off") ?: entity
+    val colors = tileColors(shown, scheme, dark)
+    val container by animateColorAsState(colors.container, ExpressiveSprings.defaultEffects(), label = "tileContainer")
+    val content by animateColorAsState(colors.content, ExpressiveSprings.defaultEffects(), label = "tileContent")
+    val badge by animateColorAsState(colors.badge, ExpressiveSprings.defaultEffects(), label = "tileBadge")
+    val onBadge by animateColorAsState(colors.onBadge, ExpressiveSprings.defaultEffects(), label = "tileOnBadge")
+    // Tiles round off a little further when on; kept fairly square so a slider tile's level
+    // fill reads as a straight-edged bar rather than a pill.
+    val corner by animateDpAsState(if (active) 20.dp else 16.dp, ExpressiveSprings.bouncy(), label = "tileCorner")
+    val morph by animateFloatAsState(if (active) 1f else 0f, ExpressiveSprings.bouncy(), label = "badgeMorph")
+
     val level by animateFloatAsState(
-        if (scrubbing || System.currentTimeMillis() < heldUntil) scrubValue else reported,
+        if (held) scrubValue else reported,
         if (scrubbing) ExpressiveSprings.fastEffects() else ExpressiveSprings.defaultSpatial(),
         label = "tileLevel",
     )
@@ -167,6 +180,8 @@ fun EntityTile(
         }
         wasActive = active
     }
+
+    val swing = rememberLockSwing(entity)
 
     val spinSpeed = when {
         !active -> 0f
@@ -280,26 +295,41 @@ fun EntityTile(
                                 val e = currentEntity ?: return@awaitEachGesture
                                 scrubbing = true
                                 scrubValue = currentLevel
-                                var lastStep = (scrubValue * 20).roundToInt()
                                 var raw = scrubValue
+                                var lastRaw = scrubValue
+                                var lastStep = (scrubValue * 20).roundToInt()
                                 val width = size.width.toFloat().coerceAtLeast(1f)
-                                // The badge turns with the value, not the finger: it spins as fast
-                                // and in whichever direction the level is moving, and stops dead
-                                // when pinned at 0% or 100%. Released, it keeps its momentum.
+                                // The badge turns with the finger's level (smoothly, even though
+                                // the value itself snaps): it spins as fast and in whichever
+                                // direction the level is moving, and stops dead when pinned at 0%
+                                // or 100%. Released, it keeps its momentum.
                                 val turnTracker = androidx.compose.ui.input.pointer.util.VelocityTracker()
                                 var turned = 0f
                                 horizontalDrag(down.id) { change ->
                                     raw += change.positionChange().x / width
                                     val clamped = raw.coerceIn(0f, 1f)
-                                    if ((clamped == 0f || clamped == 1f) && clamped != scrubValue) haptics.thud()
                                     raw = raw.coerceIn(-0.05f, 1.05f)
-                                    turned += (clamped - scrubValue) * DegreesPerFullScrub
+                                    turned += (clamped - lastRaw) * DegreesPerFullScrub
+                                    lastRaw = clamped
                                     scrubTurn.floatValue = turned
                                     turnTracker.addPosition(change.uptimeMillis, androidx.compose.ui.geometry.Offset(turned, 0f))
-                                    scrubValue = clamped
-                                    val step = (clamped * 20).roundToInt()
-                                    if (step != lastStep) { lastStep = step; haptics.tick() }
-                                    onScrub?.invoke(e, clamped, false)
+                                    // 1% steps, with a detent at each quarter: near 25, 50 or 75%
+                                    // the value sticks to the mark and lands with a firm click, so
+                                    // it's easy to stop there. Light ticks every 5% between.
+                                    val quarter = (clamped * 4).roundToInt() / 4f
+                                    val value = if (abs(clamped - quarter) < DetentPull) quarter
+                                    else (clamped * 100).roundToInt() / 100f
+                                    if (value != scrubValue) {
+                                        val step = (value * 20).roundToInt()
+                                        when {
+                                            value == quarter && (value == 0f || value == 1f) -> haptics.thud()
+                                            value == quarter -> haptics.notch()
+                                            step != lastStep -> haptics.tick()
+                                        }
+                                        lastStep = step
+                                        scrubValue = value
+                                        onScrub?.invoke(e, value, false)
+                                    }
                                     change.consume()
                                 }
                                 onScrub?.invoke(e, scrubValue, true)
@@ -360,7 +390,14 @@ fun EntityTile(
                     },
                     label = "tileIcon",
                 ) { icon ->
-                    Icon(icon, null, tint = onBadge, modifier = Modifier.size(24.dp))
+                    if (entity?.kind == EntityKind.Light) {
+                        BulbIcon(icon, level = { level }, ink = onBadge, modifier = Modifier.size(24.dp))
+                    } else {
+                        Icon(
+                            icon, null, tint = onBadge,
+                            modifier = Modifier.size(24.dp).lockSwing(swing),
+                        )
+                    }
                 }
             }
             Column(Modifier.fillMaxWidth()) {

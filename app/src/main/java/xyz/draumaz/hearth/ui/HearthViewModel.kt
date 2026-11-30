@@ -27,7 +27,10 @@ import xyz.draumaz.hearth.data.Settings
 import xyz.draumaz.hearth.ha.EntityKind
 import xyz.draumaz.hearth.ha.EntityState
 import xyz.draumaz.hearth.ha.HaRepository
+import xyz.draumaz.hearth.ha.Ptz
+import xyz.draumaz.hearth.ha.PtzCall
 import xyz.draumaz.hearth.ha.TokenQrParser
+import xyz.draumaz.hearth.ha.ptzFor
 import kotlin.math.roundToInt
 
 /** A snackbar's worth of news, with an optional action (usually Undo). */
@@ -105,6 +108,13 @@ class HearthViewModel(private val app: HearthApp) : ViewModel() {
     fun toggleLock(e: EntityState) {
         val unlock = e.state == "locked"
         call("lock", if (unlock) "unlock" else "lock", e) { it.copy(state = if (unlock) "unlocking" else "locking") }
+    }
+
+    /** A camera's pan/tilt/zoom controls, if its integration offers any (see [ptzFor]). */
+    fun ptz(cameraId: String): Ptz? = ptzFor(cameraId, ha.registry.value, ha.entities.value)
+
+    fun nudge(call: PtzCall) {
+        viewModelScope.launch { report(ha.call(call.domain, call.service, listOf(call.entityId), call.data)) }
     }
 
     fun activate(e: EntityState) {
@@ -242,6 +252,7 @@ class HearthViewModel(private val app: HearthApp) : ViewModel() {
 
     fun setPinned(ids: List<String>) = viewModelScope.launch { store.setPinned(ids) }
     fun setCameras(ids: List<String>?) = viewModelScope.launch { store.setCameras(ids) }
+    fun setCameraName(id: String, name: String?) = viewModelScope.launch { store.setCameraName(id, name) }
     fun setCameraRefresh(sec: Int) = viewModelScope.launch { store.setCameraRefresh(sec) }
     fun setAmbientMotion(on: Boolean) = viewModelScope.launch { store.setAmbientMotion(on) }
     fun setDynamicColor(on: Boolean) = viewModelScope.launch { store.setDynamicColor(on) }
@@ -268,6 +279,10 @@ class HearthViewModel(private val app: HearthApp) : ViewModel() {
         fun factory(app: HearthApp) = viewModelFactory { initializer { HearthViewModel(app) } }
     }
 }
+
+/** This entity under the nickname the user gave it, if any (cameras, for now). */
+fun EntityState.nicknamed(settings: Settings?): EntityState =
+    settings?.cameraNames?.get(entityId)?.let { withAttr("friendly_name", JsonPrimitive(it)) } ?: this
 
 fun EntityState.withAttr(key: String, value: JsonElement): EntityState =
     copy(attributes = JsonObject(attributes + (key to value)))

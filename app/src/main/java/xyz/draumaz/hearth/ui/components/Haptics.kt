@@ -24,6 +24,7 @@ import androidx.compose.ui.platform.LocalView
  *
  * - [tick]: a slider crossing a step. Light enough to fire every few percent.
  * - [toggle]: a tile switching, a crisper click for on than for off.
+ * - [notch]: a slider settling into a detent (25, 50, 75 %): a firm, crisp click.
  * - [thud]: hitting the end of a slider's travel.
  * - [rise]: a long press opening controls, swelling up under the finger.
  * - [spin]: a scene or script firing, a little whirl.
@@ -50,6 +51,14 @@ class Haptics internal constructor(private val view: View, private val compose: 
             VibrationEffect.startComposition().addPrimitive(VibrationEffect.Composition.PRIMITIVE_CLICK, 1f).compose()
         } else {
             VibrationEffect.createPredefined(VibrationEffect.EFFECT_HEAVY_CLICK)
+        }
+    }
+
+    private val notchEffect: VibrationEffect by lazy {
+        if (supports(VibrationEffect.Composition.PRIMITIVE_CLICK)) {
+            VibrationEffect.startComposition().addPrimitive(VibrationEffect.Composition.PRIMITIVE_CLICK, 1f).compose()
+        } else {
+            VibrationEffect.createPredefined(VibrationEffect.EFFECT_CLICK)
         }
     }
 
@@ -98,6 +107,7 @@ class Haptics internal constructor(private val view: View, private val compose: 
         compose.performHapticFeedback(if (on) HapticFeedbackType.ToggleOn else HapticFeedbackType.ToggleOff)
     fun confirm() = compose.performHapticFeedback(HapticFeedbackType.Confirm)
     fun reject() = compose.performHapticFeedback(HapticFeedbackType.Reject)
+    fun notch() = play(notchEffect, HapticFeedbackType.Confirm)
     fun thud() = play(thudEffect, HapticFeedbackType.LongPress)
     fun rise() = play(riseEffect, HapticFeedbackType.LongPress)
     fun spin() = play(spinEffect, HapticFeedbackType.Confirm)

@@ -2,7 +2,6 @@ package xyz.draumaz.hearth.ui.home
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.expandHorizontally
@@ -40,18 +39,17 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Fullscreen
-import androidx.compose.material.icons.rounded.PushPin
-import androidx.compose.material.icons.rounded.Videocam
-import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.material.icons.rounded.LockOpen
+import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Thermostat
+import androidx.compose.material.icons.rounded.Videocam
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.Window
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
@@ -71,6 +69,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -78,6 +77,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
@@ -93,7 +93,7 @@ import xyz.draumaz.hearth.ui.components.HearthMark
 import xyz.draumaz.hearth.ui.components.formatNumber
 import xyz.draumaz.hearth.ui.components.pressScale
 import xyz.draumaz.hearth.ui.components.rememberHaptics
-import java.time.LocalTime
+import xyz.draumaz.hearth.ui.nicknamed
 
 private const val TileKey = "tile:"
 
@@ -125,10 +125,11 @@ fun HomeScreen(
         val chosen = settings?.cameras
         if (chosen != null) chosen.mapNotNull { entities[it] }
         else entities.values.filter { it.domain == "camera" && it.entityId !in registry.hidden }.sortedBy { it.name }
-    }.let { list -> list.map { entities[it.entityId] ?: it } }
+    }.let { list -> list.map { (entities[it.entityId] ?: it).nicknamed(settings) } }
 
     // The camera a long press asked about (show only it, or hide it).
     var cameraMenu by remember { mutableStateOf<String?>(null) }
+    var renaming by remember { mutableStateOf<String?>(null) }
 
     // Drag-to-reorder state, edit mode only.
     var dragging by remember { mutableStateOf<String?>(null) }
@@ -137,7 +138,7 @@ fun HomeScreen(
     LazyVerticalGrid(
         columns = GridCells.Adaptive(minSize = 164.dp),
         state = gridState,
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = topPadding + 8.dp, bottom = bottomPadding + 24.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = topPadding + 12.dp, bottom = bottomPadding + 24.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
         modifier = Modifier
@@ -189,9 +190,6 @@ fun HomeScreen(
                 )
             },
     ) {
-        item(key = "header", span = { GridItemSpan(maxLineSpan) }) {
-            Header()
-        }
         item(key = "chips", span = { GridItemSpan(maxLineSpan) }) {
             SummaryChips(
                 entities, registry.hidden, tempUnit,
@@ -277,7 +275,7 @@ fun HomeScreen(
                 Surface(
                     onClick = { haptics.tap(); editing = false; onBrowse() },
                     modifier = Modifier.height(84.dp).fillMaxWidth().animateItem().pressScale(interaction),
-                    shape = RoundedCornerShape(24.dp),
+                    shape = RoundedCornerShape(16.dp),
                     color = MaterialTheme.colorScheme.surfaceContainerLow,
                     interactionSource = interaction,
                 ) {
@@ -295,13 +293,24 @@ fun HomeScreen(
         entities[id]?.let { cam ->
             val allIds = entities.values.filter { it.domain == "camera" && it.entityId !in registry.hidden }.map { it.entityId }
             CameraMenu(
-                camera = cam,
+                camera = cam.nicknamed(settings),
                 showingOnlyThis = settings?.cameras == listOf(id),
                 onOnly = { vm.setCameras(listOf(id)) },
                 onHide = { vm.setCameras((settings?.cameras ?: allIds) - id) },
                 onShowAll = { vm.setCameras(null) },
                 onFullScreen = { onExpandCamera(id) },
+                onRename = { renaming = id },
                 onDismiss = { cameraMenu = null },
+            )
+        }
+    }
+    renaming?.let { id ->
+        entities[id]?.let { cam ->
+            RenameCameraDialog(
+                original = cam.name,
+                current = settings?.cameraNames?.get(id),
+                onRename = { vm.setCameraName(id, it) },
+                onDismiss = { renaming = null },
             )
         }
     }
@@ -327,6 +336,7 @@ private fun CameraMenu(
     onHide: () -> Unit,
     onShowAll: () -> Unit,
     onFullScreen: () -> Unit,
+    onRename: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val haptics = rememberHaptics()
@@ -349,6 +359,7 @@ private fun CameraMenu(
                 )
             }
             option(Icons.Rounded.Fullscreen, "Open full screen", onFullScreen)
+            option(Icons.Rounded.Edit, "Rename", onRename)
             if (showingOnlyThis) {
                 option(Icons.Rounded.Videocam, "Show all cameras", onShowAll)
             } else {
@@ -359,26 +370,36 @@ private fun CameraMenu(
     }
 }
 
-private fun greeting(): String = when (LocalTime.now().hour) {
-    in 5..11 -> "Good morning"
-    in 12..16 -> "Good afternoon"
-    in 17..21 -> "Good evening"
-    else -> "Good night"
-}
-
+/** A nickname for a camera, shown on Home in place of Home Assistant's name. Blank resets it. */
 @Composable
-private fun Header() {
-    // A gentle entrance: the greeting rises into place on first show.
-    val rise = remember { Animatable(1f) }
-    LaunchedEffect(Unit) { rise.animateTo(0f, ExpressiveSprings.bouncy()) }
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .padding(start = 4.dp, top = 12.dp, bottom = 4.dp)
-            .graphicsLayer { translationY = rise.value * 40.dp.toPx(); alpha = 1f - rise.value }
-    ) {
-        Text(greeting(), style = MaterialTheme.typography.displaySmallEmphasized, color = MaterialTheme.colorScheme.onSurface)
-    }
+private fun RenameCameraDialog(original: String, current: String?, onRename: (String?) -> Unit, onDismiss: () -> Unit) {
+    val haptics = rememberHaptics()
+    var text by remember { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(current ?: "", androidx.compose.ui.text.TextRange((current ?: "").length))) }
+    val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+    LaunchedEffect(Unit) { focus.requestFocus() }
+    val save = { haptics.confirm(); onRename(text.text.trim().ifEmpty { null }); onDismiss() }
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Rename camera") },
+        text = {
+            androidx.compose.material3.OutlinedTextField(
+                value = text,
+                onValueChange = { text = it },
+                singleLine = true,
+                label = { Text("Name on Home") },
+                placeholder = { Text(original, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                supportingText = { Text("Leave empty to use “$original”.") },
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                    capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Words,
+                    imeAction = androidx.compose.ui.text.input.ImeAction.Done,
+                ),
+                keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { save() }),
+                modifier = Modifier.focusRequester(focus),
+            )
+        },
+        confirmButton = { androidx.compose.material3.TextButton(onClick = save) { Text("Save") } },
+        dismissButton = { androidx.compose.material3.TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
 }
 
 /**
@@ -487,9 +508,6 @@ private fun SummaryChips(
             visible.firstOrNull { it.domain == "climate" && it.currentTemperature != null }?.let {
                 add(Chip("climate", Icons.Rounded.Thermostat, "${formatNumber(it.currentTemperature!!)}$tempUnit inside"))
             }
-            // Something always sits here, so the first light turned on swaps a chip in place
-            // rather than opening a row and pushing the whole page down.
-            if (isEmpty() && visible.isNotEmpty()) add(Chip("quiet", Icons.Rounded.Bedtime, "All quiet"))
         }
     }
     // A fixed height, so the row never grows or collapses as chips come and go (or before
