@@ -162,7 +162,7 @@ fun HomeScreen(
                         if (hit != null) {
                             dragging = (hit.key as String).removePrefix(TileKey)
                             dragOffset = Offset.Zero
-                            haptics.rise()
+                            haptics.press()
                         }
                     },
                     onDrag = { change, amount ->

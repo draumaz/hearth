@@ -157,7 +157,7 @@ fun CameraHero(
                     live = pager.currentPage == page && expandedId == null,
                     refreshSec = refreshSec,
                     onClick = { haptics.tap(); onExpand(camera.entityId) },
-                    onLongPress = { haptics.rise(); onLongPress(camera.entityId) },
+                    onLongPress = { haptics.press(); onLongPress(camera.entityId) },
                 )
             }
         }

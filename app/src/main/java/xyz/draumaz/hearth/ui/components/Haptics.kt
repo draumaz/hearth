@@ -26,10 +26,8 @@ import androidx.compose.ui.platform.LocalView
  * - [toggle]: a tile switching, a crisper click for on than for off.
  * - [notch]: a slider settling into a detent (25, 50, 75 %): a firm, crisp click.
  * - [thud]: hitting the end of a slider's travel.
- * - [press]: holding an entity tile to open its controls: the nav pill's tap, so the two
- *   read as the same kind of "go there".
- * - [rise]: a long press picking up a tile to move or opening a camera's menu, swelling up
- *   under the finger.
+ * - [press]: any long press (opening a tile's controls, picking a tile up to move, a camera's
+ *   menu): the nav pill's tap, so holding and switching tabs feel of a piece.
  * - [spin]: a scene or script firing, a little whirl.
  * - [reject]: an action Home Assistant refused.
  */
@@ -62,17 +60,6 @@ class Haptics internal constructor(private val view: View, private val compose: 
             VibrationEffect.startComposition().addPrimitive(VibrationEffect.Composition.PRIMITIVE_CLICK, 1f).compose()
         } else {
             VibrationEffect.createPredefined(VibrationEffect.EFFECT_CLICK)
-        }
-    }
-
-    private val riseEffect: VibrationEffect by lazy {
-        if (supports(VibrationEffect.Composition.PRIMITIVE_QUICK_RISE, VibrationEffect.Composition.PRIMITIVE_CLICK)) {
-            VibrationEffect.startComposition()
-                .addPrimitive(VibrationEffect.Composition.PRIMITIVE_QUICK_RISE, 0.6f)
-                .addPrimitive(VibrationEffect.Composition.PRIMITIVE_CLICK, 0.7f, 20)
-                .compose()
-        } else {
-            VibrationEffect.createPredefined(VibrationEffect.EFFECT_HEAVY_CLICK)
         }
     }
 
@@ -113,7 +100,6 @@ class Haptics internal constructor(private val view: View, private val compose: 
     fun notch() = play(notchEffect, HapticFeedbackType.Confirm)
     fun thud() = play(thudEffect, HapticFeedbackType.LongPress)
     fun press() = compose.performHapticFeedback(HapticFeedbackType.KeyboardTap)
-    fun rise() = play(riseEffect, HapticFeedbackType.LongPress)
     fun spin() = play(spinEffect, HapticFeedbackType.Confirm)
 }
 

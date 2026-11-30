@@ -85,7 +85,7 @@ adb shell am start -n xyz.draumaz.hearth.debug/xyz.draumaz.hearth.MainActivity
 - Idle spins use `rememberSpin` (from Lexeme): they slam to a stop while lists scroll
   (`LocalSpinPaused`) and when ambient motion is off (`LocalAmbientMotion`), and request no
   frames while stopped.
-- Haptics go through `Haptics` (`rememberHaptics()`): tick, notch, toggle, thud, rise, spin,
+- Haptics go through `Haptics` (`rememberHaptics()`): tick, notch, toggle, thud, press, spin,
   reject. Tile scrubs move in 1% steps with a detent (`notch`) at each quarter.
   Use the vocabulary rather than raw `HapticFeedbackType`s so the feel stays consistent.
 - The navigation pill (`ui/components/NavPill.kt`) is Sustenance's, adapted from Kestrel's floating
