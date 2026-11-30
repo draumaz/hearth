@@ -93,8 +93,10 @@ adb shell am start -n xyz.draumaz.hearth.debug/xyz.draumaz.hearth.MainActivity
 - Idle spins use `rememberSpin` (from Lexeme): they slam to a stop while lists scroll
   (`LocalSpinPaused`) and when ambient motion is off (`LocalAmbientMotion`), and request no
   frames while stopped.
-- Haptics go through `Haptics` (`rememberHaptics()`): tick, notch, toggle, thud, press, spin,
-  reject. Tile scrubs move in 1% steps with a detent (`notch`) at each quarter.
+- Haptics go through `Haptics` (`rememberHaptics()`): tick, notch, toggle, power, thud, press,
+  spin, reject. `power` (a device on/off): off is the nav pill's tap, on a heavier
+  click-and-thud; `toggle` is for settings. Tile scrubs move in 1% steps with a detent (`notch`)
+  at each quarter.
   Use the vocabulary rather than raw `HapticFeedbackType`s so the feel stays consistent.
 - The navigation pill (`ui/components/NavPill.kt`) is Sustenance's, adapted from Kestrel's floating
   nav (MIT: keep the notice above `KestrelNavButton`). Glass (`Glass.kt`) is shared with
@@ -104,4 +106,7 @@ adb shell am start -n xyz.draumaz.hearth.debug/xyz.draumaz.hearth.MainActivity
   (`SheetBackdrop`, one per sheet), so only what the sheet covers frosts. Every sheet is the
   same height, its top just under Home's camera card (`LocalSheetAnchor`, measured by Home);
   control sheets switch to `LocalCompactControls` when that's too short for the full controls.
+- HDR (`Hdr.kt`, Android 14+ with headroom): a lit bulb past half brightness asks its own window
+  (a sheet's is separate) for HDR and draws past SDR white. Compose's gradients and tint filters
+  are 8-bit, so `BulbIcon` uses a platform `RadialGradient` with colour longs and a `SrcIn` fill.
 - Comments explain *why*. Rethrow `CancellationException` before any generic catch.

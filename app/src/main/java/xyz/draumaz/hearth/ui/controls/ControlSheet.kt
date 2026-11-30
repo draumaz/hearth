@@ -15,6 +15,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -45,6 +46,7 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.SkipNext
@@ -52,7 +54,6 @@ import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarOutline
 import androidx.compose.material.icons.rounded.Stop
-import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledIconButton
@@ -92,7 +93,10 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -127,8 +131,8 @@ import xyz.draumaz.hearth.ui.theme.HearthTheme
  */
 internal val LocalCompactControls = staticCompositionLocalOf { false }
 
-/** About what the tallest full-size controls (a dimmable light's) need below the handle. */
-private val FullControlsHeight = 600.dp
+/** About what the tallest full-size controls (a big toggle's, or a light's with warmth) need below the handle. */
+private val FullControlsHeight = 440.dp
 
 /**
  * A device's controls for [entityId] in a bottom sheet, following its live state while open.
@@ -203,7 +207,7 @@ private fun ControlContent(
             .padding(horizontal = 24.dp)
             .then(modifier),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = if (centred) Arrangement.SpaceBetween else Arrangement.Top,
+        verticalArrangement = if (centred) HeaderThenControls else Arrangement.Top,
     ) {
         if (entity == null) {
             Text("This device isn't available right now.", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(32.dp))
@@ -232,10 +236,29 @@ private fun ControlContent(
                 EntityKind.Sensor, EntityKind.Camera -> SensorDetails(entity, tempUnit)
             }
         }
-        // Spaced between, an empty last child centres the controls in the room under the header.
-        if (centred) Spacer(Modifier)
     }
 }
+
+/**
+ * The header at the top, the controls in the room under it a little above its middle: exactly
+ * centred they look low, the big readout's top being mostly air and the eye expecting a sheet's
+ * weight to sit high.
+ */
+private val HeaderThenControls = object : Arrangement.Vertical {
+    override fun Density.arrange(totalSize: Int, sizes: IntArray, outPositions: IntArray) {
+        if (sizes.isEmpty()) return
+        val free = (totalSize - sizes.sum()).coerceAtLeast(0)
+        var y = 0
+        sizes.forEachIndexed { i, h ->
+            if (i == 1) y += (free * ControlsBias).roundToInt()
+            outPositions[i] = y
+            y += h
+        }
+    }
+}
+
+/** How far down the room under the header the controls sit: 0.5 would be centred. */
+private const val ControlsBias = 0.38f
 
 @Composable
 private fun SheetHeader(entity: EntityState, subtitle: String, pinned: Boolean, onPin: () -> Unit, level: Float) {
@@ -283,6 +306,10 @@ private fun SheetHeader(entity: EntityState, subtitle: String, pinned: Boolean, 
     }
 }
 
+/** Between the big readout and its slider, and the slider and the buttons under it. */
+@Composable private fun sliderGapAbove() = if (LocalCompactControls.current) 12.dp else 28.dp
+@Composable private fun sliderGapBelow() = if (LocalCompactControls.current) 16.dp else 32.dp
+
 @Composable
 private fun BigPercent(value: Float, on: Boolean) {
     RollingNumber(
@@ -306,7 +333,7 @@ private fun LightControls(e: EntityState, vm: HearthViewModel, onLive: (Float?) 
     val fill = e.rgb?.let { Color(0xFF000000 or it.toLong()) } ?: MaterialTheme.colorScheme.primary
 
     BigPercent(shownValue, shownValue > 0.004f)
-    Spacer(Modifier.height(16.dp))
+    Spacer(Modifier.height(sliderGapAbove()))
     PillSlider(
         value = brightness,
         onValueChange = { v, final ->
@@ -321,8 +348,8 @@ private fun LightControls(e: EntityState, vm: HearthViewModel, onLive: (Float?) 
         bulb = true,
         description = "${e.name} brightness",
     )
-    Spacer(Modifier.height(20.dp))
-    OnOffRow(on) { vm.setOn(e, it) }
+    Spacer(Modifier.height(sliderGapBelow()))
+    ScallopToggle(on, { vm.setOn(e, it) }, fill)
 
     if (e.supportsColorTemp) {
         Spacer(Modifier.height(24.dp))
@@ -389,16 +416,42 @@ private fun colorDistance(a: Int, b: Int): Int {
     return dr * dr + dg * dg + db * db
 }
 
+/**
+ * On and off as one button: a plain circle when off, a scallop that turns into place when on,
+ * in [fill] (a light's own colour). The press pops the icon, as on the big toggle.
+ */
 @Composable
-private fun OnOffRow(on: Boolean, onSet: (Boolean) -> Unit) {
+private fun ScallopToggle(on: Boolean, onSet: (Boolean) -> Unit, fill: Color = MaterialTheme.colorScheme.primary) {
     val haptics = rememberHaptics()
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        ToggleButton(checked = !on, onCheckedChange = { if (it) { haptics.toggle(false); onSet(false) } }) { Text("Off") }
-        ToggleButton(checked = on, onCheckedChange = { if (it) { haptics.toggle(true); onSet(true) } }) {
-            Icon(Icons.Rounded.WbSunny, null, Modifier.size(ButtonDefaults.IconSize))
-            Spacer(Modifier.width(ButtonDefaults.IconSpacing))
-            Text("On")
-        }
+    val scheme = MaterialTheme.colorScheme
+    val container by animateColorAsState(if (on) fill else scheme.surfaceContainerHighest, ExpressiveSprings.defaultEffects(), label = "scallopC")
+    val ink = if (fill.luminanceSafe() > 0.5f) Color(0xFF1F1A17) else Color.White
+    val content by animateColorAsState(if (on) ink else scheme.onSurfaceVariant, ExpressiveSprings.defaultEffects(), label = "scallopF")
+    val morph by animateFloatAsState(if (on) 1f else 0f, ExpressiveSprings.bouncy(), label = "scallopMorph")
+    val turn by animateFloatAsState(if (on) 60f else 0f, ExpressiveSprings.jelly(), label = "scallopTurn")
+    val shapes = remember { Morph(MaterialShapes.Circle, MaterialShapes.Cookie12Sided) }
+    val iconPop = remember { Animatable(1f) }
+    val scope = rememberCoroutineScope()
+    val interaction = remember { MutableInteractionSource() }
+    Box(
+        Modifier
+            .size(if (LocalCompactControls.current) 64.dp else 80.dp)
+            .pressScale(interaction, 0.88f)
+            .toggleable(on, interaction, indication = null, role = Role.Switch) {
+                haptics.power(it)
+                scope.launch { iconPop.snapTo(0.6f); iconPop.animateTo(1f, ExpressiveSprings.jelly()) }
+                onSet(it)
+            }
+            .semantics { contentDescription = if (on) "Turn off" else "Turn on" }
+            .morphBackground({ container }, { shapes }, { morph }, { turn }),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            Icons.Rounded.PowerSettingsNew,
+            null,
+            tint = content,
+            modifier = Modifier.size(if (LocalCompactControls.current) 28.dp else 34.dp).graphicsLayer { scaleX = iconPop.value; scaleY = iconPop.value },
+        )
     }
 }
 
@@ -412,7 +465,7 @@ private fun FanControls(e: EntityState, vm: HearthViewModel) {
     var live by remember { mutableStateOf<Float?>(null) }
     val pct = if (on) e.percentage ?: 1f else 0f
     BigPercent(live ?: pct, (live ?: pct) > 0.004f)
-    Spacer(Modifier.height(16.dp))
+    Spacer(Modifier.height(sliderGapAbove()))
     PillSlider(
         value = pct,
         onValueChange = { v, final -> live = if (final) null else v; vm.setFanSpeed(e, v, final) },
@@ -422,8 +475,8 @@ private fun FanControls(e: EntityState, vm: HearthViewModel) {
         iconTint = MaterialTheme.colorScheme.onPrimary,
         description = "${e.name} speed",
     )
-    Spacer(Modifier.height(20.dp))
-    OnOffRow(on) { vm.setOn(e, it) }
+    Spacer(Modifier.height(sliderGapBelow()))
+    ScallopToggle(on, { vm.setOn(e, it) })
 }
 
 @Composable
@@ -437,7 +490,7 @@ private fun CoverControls(e: EntityState, vm: HearthViewModel) {
             style = MaterialTheme.typography.displayLargeEmphasized,
             color = MaterialTheme.colorScheme.onSurface,
         )
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(sliderGapAbove()))
         PillSlider(
             value = pos,
             onValueChange = { v, final -> live = if (final) null else v; if (final) vm.setCoverPosition(e, v, true) },
@@ -447,7 +500,7 @@ private fun CoverControls(e: EntityState, vm: HearthViewModel) {
             iconTint = MaterialTheme.colorScheme.onPrimary,
             description = "${e.name} position",
         )
-        Spacer(Modifier.height(20.dp))
+        Spacer(Modifier.height(sliderGapBelow()))
     }
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         FilledTonalIconButton(onClick = { haptics.tap(); vm.coverCommand(e, "open_cover") }, modifier = Modifier.size(64.dp), shapes = IconButtonDefaults.shapes()) {
@@ -679,7 +732,7 @@ fun BigToggle(
                 drawRect(fill, Offset(0f, size.height - h), Size(size.width, h))
             }
             .clickable(interaction, indication = null, role = Role.Switch) {
-                haptics.toggle(!on)
+                haptics.power(!on)
                 scope.launch { iconPop.snapTo(0.6f); iconPop.animateTo(1f, ExpressiveSprings.jelly()) }
                 onToggle(!on)
             },

@@ -2,11 +2,16 @@ package xyz.draumaz.hearth.ui.controls
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationEndReason
+import androidx.compose.animation.core.exponentialDecay
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.VisibilityThreshold
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -47,6 +52,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.progressBarRangeInfo
@@ -54,9 +61,13 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import xyz.draumaz.hearth.ui.components.BulbIcon
@@ -86,10 +97,13 @@ class HeldValue(initial: Float) {
 }
 
 /**
- * The big vertical slider in a control sheet, a fat pill that fills from the bottom. Drags are
- * relative (grab it anywhere and push), a tap jumps to where you touched. It ticks every 5%,
- * thuds at either end, and stretches like rubber when pulled past them, springing back on
- * release. [onValueChange]'s second argument is true for the value the finger lifts on.
+ * The big slider in a control sheet, a fat pill across the sheet's width that fills from the
+ * start (horizontal, so it uses the width a phone has and leaves the height to everything else).
+ * Drags are relative (grab it anywhere and push), a tap jumps to where you touched. It ticks
+ * every 5%, thuds at either end, and stretches like rubber when pulled past them, springing back
+ * on release. A flick carries on and glides to a stop (or bumps into an end); a scrub that comes to
+ * rest before lifting stays exactly where it was left. [onValueChange]'s second argument is true
+ * for the value it settles on.
  */
 @Composable
 fun PillSlider(
@@ -98,8 +112,7 @@ fun PillSlider(
     fill: Color,
     track: Color,
     modifier: Modifier = Modifier,
-    width: Dp = 128.dp,
-    height: Dp = if (LocalCompactControls.current) 200.dp else 320.dp,
+    height: Dp = if (LocalCompactControls.current) 72.dp else 96.dp,
     icon: ImageVector? = null,
     iconTint: Color = Color.White,
     description: String = "",
@@ -114,42 +127,53 @@ fun PillSlider(
         if (held.dragging) ExpressiveSprings.fastEffects() else ExpressiveSprings.defaultSpatial(),
         label = "pillValue",
     )
-    val stretch = remember { Animatable(0f) } // signed: >0 pulled past the top, <0 past the bottom
+    val stretch = remember { Animatable(0f) } // signed: >0 pulled past the end, <0 past the start
+    val glide = remember { arrayOfNulls<Job>(1) }
     val onChange by rememberUpdatedState(onValueChange)
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
 
     Box(
         modifier
-            .size(width, height)
+            .fillMaxWidth()
+            .height(height)
             .graphicsLayer {
                 val s = stretch.value
-                transformOrigin = TransformOrigin(0.5f, if (s > 0) 1f else 0f)
-                scaleY = 1f + abs(s)
-                scaleX = 1f - abs(s) * 0.4f
+                // Anchored at the edge it's pulled away from, in screen terms.
+                val pivotAtLeft = (s > 0) != rtl
+                transformOrigin = TransformOrigin(if (pivotAtLeft) 0f else 1f, 0.5f)
+                scaleX = 1f + abs(s) * 0.5f
+                scaleY = 1f - abs(s) * 0.4f
             }
-            .clip(RoundedCornerShape(width * 0.32f))
+            .clip(RoundedCornerShape(height * 0.32f))
             .background(track)
             .drawBehind {
-                val h = size.height * shown.coerceIn(0f, 1f)
-                drawRect(fill, topLeft = Offset(0f, size.height - h), size = Size(size.width, h))
-                // The grip line riding on the fill's top edge.
-                if (h > 20.dp.toPx()) {
-                    val gw = 36.dp.toPx()
+                val w = size.width * shown.coerceIn(0f, 1f)
+                val left = if (rtl) size.width - w else 0f
+                drawRect(fill, topLeft = Offset(left, 0f), size = Size(w, size.height))
+                // The grip line riding on the fill's leading edge, once the fill has cleared the icon.
+                if (w > 80.dp.toPx()) {
+                    val gh = 36.dp.toPx().coerceAtMost(size.height * 0.5f)
+                    val edge = if (rtl) left + 10.dp.toPx() else left + w - 14.dp.toPx()
                     drawRoundRect(
                         iconTint.copy(alpha = 0.55f),
-                        topLeft = Offset((size.width - gw) / 2, size.height - h + 10.dp.toPx()),
-                        size = Size(gw, 4.dp.toPx()),
+                        topLeft = Offset(edge, (size.height - gh) / 2),
+                        size = Size(4.dp.toPx(), gh),
                         cornerRadius = CornerRadius(2.dp.toPx()),
                     )
                 }
             }
-            .pointerInput(Unit) {
+            .pointerInput(rtl) {
                 awaitEachGesture {
                     val down = awaitFirstDown()
+                    // A touch catches a glide where it is.
+                    glide[0]?.cancel()
                     held.dragging = true
                     var raw = held.value
                     var moved = 0f
                     var lastStep = (raw * 20).roundToInt()
-                    val h = size.height.toFloat().coerceAtLeast(1f)
+                    val w = size.width.toFloat().coerceAtLeast(1f)
+                    val sign = if (rtl) -1f else 1f
+                    val tracker = VelocityTracker().apply { addPosition(down.uptimeMillis, down.position) }
                     fun apply(v: Float) {
                         val clamped = v.coerceIn(0f, 1f)
                         if ((clamped == 0f || clamped == 1f) && clamped != held.value) haptics.thud()
@@ -158,10 +182,16 @@ fun PillSlider(
                         held.value = clamped
                         onChange(clamped, false)
                     }
+                    fun settle() {
+                        held.dragging = false
+                        held.releasedAt = System.currentTimeMillis()
+                        onChange(held.value, true)
+                    }
                     drag(down.id) { change ->
-                        val dy = change.positionChange().y
-                        moved += abs(dy)
-                        raw -= dy / h
+                        tracker.addPosition(change.uptimeMillis, change.position)
+                        val dx = change.positionChange().x
+                        moved += abs(dx)
+                        raw += sign * dx / w
                         apply(raw)
                         val over = when {
                             raw > 1f -> (raw - 1f)
@@ -172,14 +202,35 @@ fun PillSlider(
                         scope.launch { stretch.snapTo((over / (1f + abs(over) * 6f)) * 0.35f) }
                         change.consume()
                     }
-                    if (moved < viewConfiguration.touchSlop) {
-                        // A tap: jump to the touched height.
-                        apply(1f - down.position.y / h)
-                    }
-                    held.dragging = false
-                    held.releasedAt = System.currentTimeMillis()
-                    onChange(held.value, true)
                     scope.launch { stretch.animateTo(0f, ExpressiveSprings.jelly()) }
+                    if (moved < viewConfiguration.touchSlop) {
+                        // A tap: jump to the touched point.
+                        val x = down.position.x / w
+                        apply(if (rtl) 1f - x else x)
+                        settle()
+                        return@awaitEachGesture
+                    }
+                    // Fractions of the track per second; the tracker reads ~0 if the finger paused.
+                    val velocity = sign * tracker.calculateVelocity().x / w
+                    val from = held.value
+                    val outward = (velocity > 0 && from >= 1f) || (velocity < 0 && from <= 0f)
+                    if (abs(velocity) * w < GlideMinVelocity.toPx() || outward) {
+                        settle()
+                        return@awaitEachGesture
+                    }
+                    glide[0] = scope.launch {
+                        val anim = Animatable(from).apply { updateBounds(0f, 1f) }
+                        // Caught by a new touch, this is cancelled and doesn't settle: that touch carries on.
+                        val result = anim.animateDecay(velocity, exponentialDecay(GlideFriction)) { apply(value) }
+                        if (result.endReason == AnimationEndReason.BoundReached) {
+                            // Ran into an end: a little bump of the rubber, as if it hit a stop.
+                            launch {
+                                stretch.snapTo(if (velocity > 0) 0.04f else -0.04f)
+                                stretch.animateTo(0f, ExpressiveSprings.jelly())
+                            }
+                        }
+                        settle()
+                    }
                 }
             }
             .semantics {
@@ -187,15 +238,22 @@ fun PillSlider(
                 progressBarRangeInfo = ProgressBarRangeInfo(held.value, 0f..1f, steps = 19)
                 setProgress { v -> held.value = v; onChange(v, true); true }
             },
-        contentAlignment = Alignment.BottomCenter,
+        contentAlignment = Alignment.CenterStart,
     ) {
+        val iconModifier = Modifier.padding(start = 26.dp).size(30.dp)
         if (icon != null && bulb) {
-            BulbIcon(icon, level = { shown }, ink = if (shown > 0.12f) iconTint else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 22.dp).size(30.dp))
+            BulbIcon(icon, level = { shown }, ink = if (shown > 0.12f) iconTint else MaterialTheme.colorScheme.onSurfaceVariant, modifier = iconModifier)
         } else if (icon != null) {
-            Icon(icon, null, tint = if (shown > 0.12f) iconTint else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 22.dp).size(30.dp))
+            Icon(icon, null, tint = if (shown > 0.12f) iconTint else MaterialTheme.colorScheme.onSurfaceVariant, modifier = iconModifier)
         }
     }
 }
+
+/** Slower than this at release, a drag is a scrub and stays put. */
+private val GlideMinVelocity = 400.dp
+
+/** How quickly a glide slows: higher stops sooner. A brisk flick crosses about the whole track. */
+private const val GlideFriction = 1.6f
 
 /**
  * A horizontal slider over a gradient (colour temperature), with a round thumb that swells
@@ -256,25 +314,35 @@ fun GradientSlider(
 }
 
 /**
- * A number whose digits roll like an odometer when it changes: each character slides in from
- * below when the value goes up and from above when it goes down.
+ * A number whose changed digits slide sideways, the way the big slider's fill moves: in from the
+ * start as the value rises, from the end as it falls. They travel only part of a digit's width
+ * on springs that don't overshoot, and cross-fade, so a fast drag reads as a shimmer, not a
+ * spin. Unchanged digits stay still.
  */
 @Composable
 fun RollingNumber(text: String, style: TextStyle, color: Color, modifier: Modifier = Modifier) {
     var previous by remember { mutableStateOf(text) }
     val up = remember(text) { (text.filter { it.isDigit() || it == '.' }.toDoubleOrNull() ?: 0.0) >= (previous.filter { it.isDigit() || it == '.' }.toDoubleOrNull() ?: 0.0) }
     LaunchedEffect(text) { previous = text }
+    // In screen terms: rising slides right (left in RTL, where the fill grows leftwards).
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         text.forEachIndexed { i, ch ->
             AnimatedContent(
                 targetState = ch,
                 transitionSpec = {
-                    val dir = if (up) 1 else -1
-                    (slideInVertically(ExpressiveSprings.fastSpatial()) { it * dir } + fadeIn(ExpressiveSprings.fastEffects())) togetherWith
-                        (slideOutVertically(ExpressiveSprings.fastSpatial()) { -it * dir } + fadeOut(ExpressiveSprings.fastEffects()))
+                    val dir = if (up != rtl) 1 else -1
+                    (slideInHorizontally(DigitSlide) { -dir * it * 2 / 5 } + fadeIn(DigitFade)) togetherWith
+                        (slideOutHorizontally(DigitSlide) { dir * it * 2 / 5 } + fadeOut(ExpressiveSprings.defaultEffects())) using
+                        SizeTransform(clip = false) { _, _ -> DigitWidth }
                 },
                 label = "digit$i",
             ) { c -> Text(c.toString(), style = style, color = color) }
         }
     }
 }
+
+/** Critically damped and unhurried: digits settle without bouncing. */
+private val DigitSlide = spring(dampingRatio = 1f, stiffness = 420f, visibilityThreshold = IntOffset.VisibilityThreshold)
+private val DigitWidth = spring(dampingRatio = 1f, stiffness = 420f, visibilityThreshold = IntSize.VisibilityThreshold)
+private val DigitFade = spring<Float>(dampingRatio = 1f, stiffness = 700f)

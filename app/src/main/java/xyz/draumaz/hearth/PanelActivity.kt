@@ -12,6 +12,7 @@ import androidx.activity.viewModels
 import androidx.annotation.RequiresApi
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import xyz.draumaz.hearth.ui.HearthRoot
+import xyz.draumaz.hearth.ui.components.ProvideHdr
 import xyz.draumaz.hearth.ui.HearthViewModel
 import xyz.draumaz.hearth.ui.theme.HearthTheme
 
@@ -41,7 +42,9 @@ class PanelActivity : ComponentActivity() {
         setContent {
             val settings = vm.settings.collectAsStateWithLifecycle().value
             HearthTheme(dynamicColor = settings?.dynamicColor ?: true) {
-                HearthRoot(vm, panel = true)
+                ProvideHdr(this@PanelActivity) {
+                    HearthRoot(vm, panel = true)
+                }
             }
         }
     }

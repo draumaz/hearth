@@ -23,7 +23,10 @@ import androidx.compose.ui.platform.LocalView
  * the nearest predefined effect instead.
  *
  * - [tick]: a slider crossing a step. Light enough to fire every few percent.
- * - [toggle]: a tile switching, a crisper click for on than for off.
+ * - [toggle]: a setting or option switching, a crisper click for on than for off.
+ * - [power]: a device switching on or off (a tile's icon, the scallop, the big toggle): off is the
+ *   nav pill's tap, on a heavier click-and-thud. Firmer than [toggle], since it changes something
+ *   in the room.
  * - [notch]: a slider settling into a detent (25, 50, 75 %): a firm, crisp click.
  * - [thud]: hitting the end of a slider's travel.
  * - [press]: any long press (opening a tile's controls, picking a tile up to move, a camera's
@@ -60,6 +63,19 @@ class Haptics internal constructor(private val view: View, private val compose: 
             VibrationEffect.startComposition().addPrimitive(VibrationEffect.Composition.PRIMITIVE_CLICK, 1f).compose()
         } else {
             VibrationEffect.createPredefined(VibrationEffect.EFFECT_CLICK)
+        }
+    }
+
+    private val powerOnEffect: VibrationEffect by lazy {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            supports(VibrationEffect.Composition.PRIMITIVE_CLICK, VibrationEffect.Composition.PRIMITIVE_THUD)
+        ) {
+            VibrationEffect.startComposition()
+                .addPrimitive(VibrationEffect.Composition.PRIMITIVE_CLICK, 1f)
+                .addPrimitive(VibrationEffect.Composition.PRIMITIVE_THUD, 0.9f, 10)
+                .compose()
+        } else {
+            VibrationEffect.createPredefined(VibrationEffect.EFFECT_HEAVY_CLICK)
         }
     }
 
@@ -100,6 +116,8 @@ class Haptics internal constructor(private val view: View, private val compose: 
     fun notch() = play(notchEffect, HapticFeedbackType.Confirm)
     fun thud() = play(thudEffect, HapticFeedbackType.LongPress)
     fun press() = compose.performHapticFeedback(HapticFeedbackType.KeyboardTap)
+    fun power(on: Boolean) =
+        if (on) play(powerOnEffect, HapticFeedbackType.LongPress) else compose.performHapticFeedback(HapticFeedbackType.KeyboardTap)
     fun spin() = play(spinEffect, HapticFeedbackType.Confirm)
 }
 

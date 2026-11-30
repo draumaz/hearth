@@ -251,7 +251,7 @@ fun EntityTile(
             when (e.kind) {
                 EntityKind.Activate -> { haptics.spin(); bump(360f, 0.9f) }
                 EntityKind.Media -> { haptics.tap(); bump(0f, 0.92f) }
-                else -> { haptics.toggle(!e.isActive); bump(if (e.isActive) -60f else 90f, 0.9f) }
+                else -> { haptics.power(!e.isActive); bump(if (e.isActive) -60f else 90f, 0.9f) }
             }
         } else {
             haptics.tap()

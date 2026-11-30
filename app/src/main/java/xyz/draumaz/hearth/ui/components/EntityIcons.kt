@@ -1,5 +1,14 @@
 package xyz.draumaz.hearth.ui.components
 
+import android.graphics.ColorSpace
+import android.graphics.RadialGradient
+import android.graphics.Shader
+import androidx.compose.ui.geometry.toRect
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Paint
+import androidx.compose.ui.graphics.colorspace.ColorSpaces
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.spring
@@ -26,31 +35,71 @@ import kotlin.math.sqrt
 
 /**
  * A light's bulb that warms with its [level] (0–1): a glow swells behind it and the glass turns
- * from [ink] to amber. The level is read in draw, so a slider dragging it costs no recomposition.
+ * from [ink] to amber. Past half brightness, on an HDR display, glass and glow climb above SDR
+ * white, so a bulb at 100% looks lit rather than merely yellow. The level is read in draw, so a
+ * slider dragging it costs no recomposition (only crossing the HDR threshold recomposes).
  * Size it with [modifier].
  */
 @Composable
 fun BulbIcon(icon: ImageVector, level: () -> Float, ink: Color, modifier: Modifier = Modifier) {
     val painter = rememberVectorPainter(icon)
+    val headroom = rememberHdrHeadroom { level() >= HdrFrom }
+    val glowPaint = remember { android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG) }
+    val layerPaint = remember { Paint() }
     Box(
         modifier.drawBehind {
             val l = level().coerceIn(0f, 1f)
+            val ramp = ((l - HdrFrom) / (1f - HdrFrom)).coerceIn(0f, 1f)
+            val boost = 1f + (headroom.value - 1f) * ramp * ramp
+            val hdr = boost > 1.001f
             if (l > 0f) {
                 val radius = size.minDimension * (0.55f + 0.45f * l)
-                drawCircle(
-                    Brush.radialGradient(
-                        0f to BulbGlow.copy(alpha = 0.9f * l),
-                        1f to BulbGlow.copy(alpha = 0f),
-                        center = center,
+                if (hdr) {
+                    // Compose's gradients go through 8-bit colours; the platform's take colour longs.
+                    val core = BulbGlow.copy(alpha = 0.9f * l).brighter(boost)
+                    glowPaint.shader = RadialGradient(
+                        center.x, center.y, radius,
+                        longArrayOf(core.pack(), core.copy(alpha = 0f).pack()),
+                        floatArrayOf(0f, 1f),
+                        Shader.TileMode.CLAMP,
+                    )
+                    drawIntoCanvas { it.nativeCanvas.drawCircle(center.x, center.y, radius, glowPaint) }
+                } else {
+                    drawCircle(
+                        Brush.radialGradient(
+                            0f to BulbGlow.copy(alpha = 0.9f * l),
+                            1f to BulbGlow.copy(alpha = 0f),
+                            center = center,
+                            radius = radius,
+                        ),
                         radius = radius,
-                    ),
-                    radius = radius,
-                )
+                    )
+                }
             }
-            with(painter) { draw(size, colorFilter = ColorFilter.tint(lerp(ink, BulbAmber, sqrt(l)))) }
+            val glass = lerp(ink, BulbAmber, sqrt(l))
+            if (hdr) {
+                // A tint filter is 8-bit too: draw the glyph, then fill it with the bright glass.
+                drawIntoCanvas { canvas ->
+                    canvas.saveLayer(size.toRect(), layerPaint)
+                    with(painter) { draw(size) }
+                    drawRect(glass.brighter(boost), blendMode = BlendMode.SrcIn)
+                    canvas.restore()
+                }
+            } else {
+                with(painter) { draw(size, colorFilter = ColorFilter.tint(glass)) }
+            }
         },
     )
 }
+
+/** Packs into a platform colour long in linear extended sRGB, where [brighter] leaves colours. */
+private fun Color.pack(): Long {
+    val c = convert(ColorSpaces.LinearExtendedSrgb)
+    return android.graphics.Color.pack(c.red, c.green, c.blue, c.alpha, ColorSpace.get(ColorSpace.Named.LINEAR_EXTENDED_SRGB))
+}
+
+/** The level a bulb starts glowing past SDR white from, reaching the display's headroom at 100%. */
+private const val HdrFrom = 0.5f
 
 /**
  * A padlock that swings from its shackle whenever [entity] (a lock) locks or unlocks: one way to
