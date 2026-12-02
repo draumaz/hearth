@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -37,7 +38,23 @@ data class Settings(
     val widgetEntities: List<String>? = null,
     /** The home screen camera widget. Null: the first camera on Home. */
     val widgetCamera: String? = null,
+    /** Devices sections the user folded away, as "type:<label>" or "room:<name>". All open by default. */
+    val collapsedSections: Set<String> = emptySet(),
+    /** Favourites the user resized on Home, by entity id. Unlisted ones are [TileSpan.Default]. */
+    val tileSpans: Map<String, TileSpan> = emptyMap(),
 )
+
+/**
+ * A favourite's size on Home, in cells: [w] of a grid twice as fine as the tiles' usual columns
+ * (so the default, 2, is one ordinary column), [h] in rows of the ordinary tile height.
+ */
+@Immutable
+data class TileSpan(val w: Int, val h: Int) {
+    companion object {
+        val Default = TileSpan(2, 1)
+        const val MaxHeight = 4
+    }
+}
 
 private val Context.dataStore by preferencesDataStore("hearth_settings")
 
@@ -65,6 +82,12 @@ class SettingsStore(context: Context) {
             }.toMap(),
             widgetEntities = p[WIDGET_ENTITIES]?.split(SEP)?.filter { it.isNotBlank() },
             widgetCamera = p[WIDGET_CAMERA],
+            collapsedSections = p[COLLAPSED].orEmpty(),
+            tileSpans = p[TILE_SPANS].orEmpty().lineSequence().mapNotNull { line ->
+                val (id, size) = line.split(TAB, limit = 2).takeIf { it.size == 2 } ?: return@mapNotNull null
+                val (w, h) = size.split(",").mapNotNull { it.toIntOrNull() }.takeIf { it.size == 2 } ?: return@mapNotNull null
+                id to TileSpan(w.coerceAtLeast(1), h.coerceIn(1, TileSpan.MaxHeight))
+            }.toMap(),
         )
     }.distinctUntilChanged()
 
@@ -106,6 +129,18 @@ class SettingsStore(context: Context) {
     suspend fun setCameraRefresh(sec: Int) = store.edit { it[CAMERA_REFRESH] = sec }
     suspend fun setAmbientMotion(on: Boolean) = store.edit { it[AMBIENT] = on }
     suspend fun setDevicesByType(on: Boolean) = store.edit { it[DEVICES_BY_TYPE] = on }
+    /** [span] null (or the default) forgets the tile's size. */
+    suspend fun setTileSpan(id: String, span: TileSpan?) = store.edit { p ->
+        val lines = p[TILE_SPANS].orEmpty().lineSequence()
+            .filter { it.isNotBlank() && it.substringBefore(TAB) != id }
+            .toMutableList()
+        if (span != null && span != TileSpan.Default) lines += "$id$TAB${span.w},${span.h}"
+        if (lines.isEmpty()) p.remove(TILE_SPANS) else p[TILE_SPANS] = lines.joinToString(SEP)
+    }
+    suspend fun setSectionCollapsed(key: String, collapsed: Boolean) = store.edit {
+        val now = it[COLLAPSED].orEmpty()
+        it[COLLAPSED] = if (collapsed) now + key else now - key
+    }
     suspend fun setDynamicColor(on: Boolean) = store.edit { it[DYNAMIC] = on }
     suspend fun clear() = store.edit { it.clear() }
 
@@ -126,5 +161,7 @@ class SettingsStore(context: Context) {
         val QS_TILES = stringPreferencesKey("qs_tiles")
         val WIDGET_ENTITIES = stringPreferencesKey("widget_entities")
         val WIDGET_CAMERA = stringPreferencesKey("widget_camera")
+        val COLLAPSED = stringSetPreferencesKey("collapsed_sections")
+        val TILE_SPANS = stringPreferencesKey("tile_spans")
     }
 }

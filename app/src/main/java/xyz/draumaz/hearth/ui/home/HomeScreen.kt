@@ -106,7 +106,7 @@ import xyz.draumaz.hearth.ui.components.pressScale
 import xyz.draumaz.hearth.ui.components.rememberHaptics
 import xyz.draumaz.hearth.ui.nicknamed
 
-private const val TileKey = "tile:"
+private const val FavouritesKey = "favourites"
 private const val ControlsKey = "controls"
 
 @Composable
@@ -140,13 +140,11 @@ fun HomeScreen(
 
     val hasCameras = showCameras && rememberHomeCameras(vm).isNotEmpty()
 
-    // Drag-to-reorder state, edit mode only.
-    var dragging by remember { mutableStateOf<String?>(null) }
-    var dragOffset by remember { mutableStateOf(Offset.Zero) }
-
     // In a pane on a wide window the tiles get more room each, and the pane wider margins, so
     // a couple of favourites read as a cosy panel rather than a few chips in a big space.
     val side = if (roomy) 24.dp else 16.dp
+    Box(Modifier.fillMaxSize()) {
+    HomeBackdrop(gridState, Modifier.matchParentSize())
     LazyVerticalGrid(
         columns = GridCells.Adaptive(minSize = if (roomy) 220.dp else 164.dp),
         state = gridState,
@@ -154,53 +152,7 @@ fun HomeScreen(
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
         modifier = Modifier
-            .fillMaxSize()
-            .pointerInput(editing) {
-                if (!editing) return@pointerInput
-                detectDragGesturesAfterLongPress(
-                    onDragStart = { pos ->
-                        val hit = gridState.layoutInfo.visibleItemsInfo.firstOrNull { item ->
-                            val key = item.key as? String ?: return@firstOrNull false
-                            key.startsWith(TileKey) &&
-                                pos.x >= item.offset.x && pos.x <= item.offset.x + item.size.width &&
-                                pos.y >= item.offset.y && pos.y <= item.offset.y + item.size.height
-                        }
-                        if (hit != null) {
-                            dragging = (hit.key as String).removePrefix(TileKey)
-                            dragOffset = Offset.Zero
-                            haptics.press()
-                        }
-                    },
-                    onDrag = { change, amount ->
-                        val id = dragging ?: return@detectDragGesturesAfterLongPress
-                        change.consume()
-                        dragOffset += amount
-                        val items = gridState.layoutInfo.visibleItemsInfo
-                        val me = items.firstOrNull { it.key == TileKey + id } ?: return@detectDragGesturesAfterLongPress
-                        val center = Offset(me.offset.x + dragOffset.x + me.size.width / 2f, me.offset.y + dragOffset.y + me.size.height / 2f)
-                        val target = items.firstOrNull { item ->
-                            val key = item.key as? String ?: return@firstOrNull false
-                            key.startsWith(TileKey) && key != TileKey + id &&
-                                center.x in item.offset.x.toFloat()..(item.offset.x + item.size.width).toFloat() &&
-                                center.y in item.offset.y.toFloat()..(item.offset.y + item.size.height).toFloat()
-                        } ?: return@detectDragGesturesAfterLongPress
-                        val targetId = (target.key as String).removePrefix(TileKey)
-                        val from = order.indexOf(id)
-                        val to = order.indexOf(targetId)
-                        if (from < 0 || to < 0) return@detectDragGesturesAfterLongPress
-                        order = order.toMutableList().apply { add(to, removeAt(from)) }
-                        // The dragged tile now lays out where the target was: keep it under the finger.
-                        dragOffset += Offset((me.offset.x - target.offset.x).toFloat(), (me.offset.y - target.offset.y).toFloat())
-                        haptics.tick()
-                    },
-                    onDragEnd = {
-                        if (dragging != null) { vm.setPinned(order); haptics.confirm() }
-                        dragging = null
-                        dragOffset = Offset.Zero
-                    },
-                    onDragCancel = { dragging = null; dragOffset = Offset.Zero },
-                )
-            },
+            .fillMaxSize(),
     ) {
         item(key = "chips", span = { GridItemSpan(maxLineSpan) }) {
             SummaryChips(
@@ -258,59 +210,49 @@ fun HomeScreen(
             item(key = "empty", span = { GridItemSpan(maxLineSpan) }) { EmptyFavourites(onBrowse) }
         }
 
-        items(order, key = { TileKey + it }) { id ->
-            val isDragged = dragging == id
-            val lift by animateFloatAsState(if (isDragged) 1.07f else 1f, ExpressiveSprings.fastSpatial(), label = "lift")
-            Box(
-                Modifier
-                    .then(if (isDragged) Modifier.zIndex(2f) else Modifier.animateItem(placementSpec = ExpressiveSprings.bouncy(IntOffset.VisibilityThreshold)))
-                    .graphicsLayer {
-                        if (isDragged) { translationX = dragOffset.x; translationY = dragOffset.y; shadowElevation = 16f }
-                        scaleX = lift; scaleY = lift
-                    }
-            ) {
-                EntityTile(
-                    entityId = id,
-                    entity = entities[id],
-                    tempUnit = tempUnit,
-                    onTap = vm::tap,
-                    onOpen = { onOpen(it.entityId) },
-                    onScrub = { e, v, final -> if (e.kind == EntityKind.Fan) vm.setFanSpeed(e, v, final) else vm.setBrightness(e, v, final) },
+        if (order.isNotEmpty()) {
+            item(key = FavouritesKey, span = { GridItemSpan(maxLineSpan) }) {
+                FavouritesGrid(
+                    order = order,
+                    spans = settings?.tileSpans.orEmpty(),
                     editing = editing,
-                    selected = id == selected,
-                    minHeight = if (roomy) 112.dp else 84.dp,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                AnimatedVisibility(
-                    visible = editing && !isDragged,
-                    enter = scaleIn(ExpressiveSprings.bouncy()) + fadeIn(),
-                    exit = scaleOut(ExpressiveSprings.fastSpatial()) + fadeOut(),
-                    modifier = Modifier.align(Alignment.TopEnd).padding(6.dp),
-                ) {
-                    FilledIconButton(
-                        onClick = { haptics.toggle(false); order = order - id; vm.setPinned(order) },
-                        modifier = Modifier.size(30.dp),
-                        colors = IconButtonDefaults.filledIconButtonColors(containerColor = MaterialTheme.colorScheme.error, contentColor = MaterialTheme.colorScheme.onError),
-                    ) { Icon(Icons.Rounded.Remove, "Remove ${entities[id]?.name ?: id}", Modifier.size(18.dp)) }
-                }
-            }
-        }
-
-        if (editing) {
-            item(key = "add") {
-                val interaction = remember { MutableInteractionSource() }
-                Surface(
-                    onClick = { haptics.tap(); editing = false; onBrowse() },
-                    modifier = Modifier.height(if (roomy) 112.dp else 84.dp).fillMaxWidth().animateItem().pressScale(interaction),
-                    shape = CircleShape, // a pill, like the tiles
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    interactionSource = interaction,
-                ) {
-                    Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
-                        Icon(Icons.Rounded.Add, null)
-                        Spacer(Modifier.width(8.dp))
-                        Text("Add devices", style = MaterialTheme.typography.titleSmallEmphasized)
-                    }
+                    roomy = roomy,
+                    onReorder = { order = it },
+                    onReorderDone = { vm.setPinned(order) },
+                    onResize = vm::setTileSpan,
+                    onRemove = { id -> order = order - id; vm.setPinned(order) },
+                    removeLabel = { id -> "Remove ${entities[id]?.name ?: id}" },
+                    addTile = { modifier ->
+                        val interaction = remember { MutableInteractionSource() }
+                        Surface(
+                            onClick = { haptics.tap(); editing = false; onBrowse() },
+                            modifier = modifier.pressScale(interaction),
+                            shape = CircleShape, // a pill, like the tiles
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            interactionSource = interaction,
+                        ) {
+                            Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+                                Icon(Icons.Rounded.Add, null)
+                                Spacer(Modifier.width(8.dp))
+                                Text("Add devices", style = MaterialTheme.typography.titleSmallEmphasized)
+                            }
+                        }
+                    },
+                ) { id, layout, modifier ->
+                    EntityTile(
+                        entityId = id,
+                        entity = entities[id],
+                        tempUnit = tempUnit,
+                        onTap = vm::tap,
+                        onOpen = { onOpen(it.entityId) },
+                        onScrub = { e, v, final -> if (e.kind == EntityKind.Fan) vm.setFanSpeed(e, v, final) else vm.setBrightness(e, v, final) },
+                        editing = editing,
+                        selected = id == selected,
+                        minHeight = if (roomy) 112.dp else 84.dp,
+                        liveLevel = vm.dragLevels[id],
+                        layout = layout,
+                        modifier = modifier,
+                    )
                 }
             }
         }
@@ -325,16 +267,18 @@ fun HomeScreen(
             }
         }
     }
+    }
 
     // A tap's controls open under the favourites: scroll the card into view, but no further
     // than keeps the tapped tile on screen above it, so it's clear what the controls are for.
     val density = LocalDensity.current
     LaunchedEffect(inlineControls) {
-        val id = inlineControls ?: return@LaunchedEffect
+        if (inlineControls == null) return@LaunchedEffect
         kotlinx.coroutines.delay(120)
         val info = gridState.layoutInfo
         val card = info.visibleItemsInfo.firstOrNull { it.key == ControlsKey }
-        val tile = info.visibleItemsInfo.firstOrNull { it.key == TileKey + id }
+        // The favourites' top, so at least their first row stays in view above the card.
+        val tile = info.visibleItemsInfo.firstOrNull { it.key == FavouritesKey }
         val end = info.viewportEndOffset - info.afterContentPadding
         val margin = with(density) { 24.dp.toPx() }
         when {

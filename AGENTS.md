@@ -74,6 +74,22 @@ adb shell am start -n xyz.draumaz.hearth.debug/xyz.draumaz.hearth.MainActivity
   entity registry). Shown as the glass dial (`ui/home/PtzPad`) in the full-screen camera.
 - Camera nicknames live in `Settings.cameraNames`; `EntityState.nicknamed(settings)` applies them
   wherever a camera is shown on Home.
+- Home's favourites (`ui/home/FavouritesGrid`) are their own layout, not grid items: packed
+  first-fit (`packTiles`, unit-tested) onto cells twice as fine as the tile columns, each tile
+  `Settings.tileSpans` wide and tall (default 2×1). Edit mode adds a frame with resize handles
+  and long-press reordering. A tile picks `TileLayout` Row / Stacked (tall) / Compact (one cell);
+  its corner radius is capped at a one-row tile's, so tall tiles stay rounded rectangles.
+- `HearthViewModel.dragLevels` holds a brightness or fan speed while a finger drags it (any
+  slider or scrub), so every view of that entity follows the finger frame by frame instead of
+  stepping with each throttled call. A lit light's tile glows past its edges, in its colour, by
+  brightness.
+- Home's backdrop (`HomeBackdrop`) is a faint dot grid that drifts with scroll only; it never
+  animates by itself. Devices sections fold (`Settings.collapsedSections`, per Types/Rooms view).
+- Door locks (a lock whose name or id says "door": HA gives locks no device class) show
+  `DoorIcon` in their controls: the bolt and the swing play in a real lock's order.
+- The full-screen camera takes predictive back (`PredictiveBackHandler`) on the same
+  layout-based shrink as its swipe-down, so committing morphs into the card from mid-gesture.
+  Home's camera card swaps frames without a crossfade; the LIVE dot blinks per frame instead.
 - `ui/HearthRoot` — connect screen vs. shell; tabs in an `AnimatedContent`, the nav pill, the
   control sheet, and the full-screen camera (shared bounds from the hero card).
 - Large screens (`ui/components/Panes.kt`, from Sustenance): `rememberPaneSplit()` splits a

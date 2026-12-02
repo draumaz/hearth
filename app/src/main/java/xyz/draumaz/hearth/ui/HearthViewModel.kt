@@ -160,7 +160,23 @@ class HearthViewModel(private val app: HearthApp) : ViewModel() {
     // time, and only the newest waiting value is sent, so a fast drag never queues up a backlog.
     // ---------------------------------------------------------------------------------------
 
+    /**
+     * Levels being dragged right now (brightness, fan speed) by entity id, from any slider or
+     * scrub, so every view of the entity (the tile behind a sheet, its glow) follows the finger
+     * frame by frame instead of stepping with each throttled call Home Assistant confirms.
+     * Kept a moment past the finger lifting, until the final call's prediction takes over.
+     */
+    val dragLevels = androidx.compose.runtime.mutableStateMapOf<String, Float>()
+    private val dragRelease = HashMap<String, Job>()
+
+    private fun holdLevel(id: String, value: Float, final: Boolean) {
+        dragRelease.remove(id)?.cancel()
+        dragLevels[id] = value
+        if (final) dragRelease[id] = viewModelScope.launch { delay(600); dragLevels.remove(id) }
+    }
+
     fun setBrightness(e: EntityState, value: Float, final: Boolean) {
+        holdLevel(e.entityId, value, final)
         val pct = (value * 100).roundToInt().coerceIn(0, 100)
         live("${e.entityId}/brightness", final) {
             if (pct == 0) ha.call("light", "turn_off", listOf(e.entityId), predict = predictIf(final) { it.copy(state = "off") })
@@ -183,6 +199,7 @@ class HearthViewModel(private val app: HearthApp) : ViewModel() {
     }
 
     fun setFanSpeed(e: EntityState, value: Float, final: Boolean) {
+        holdLevel(e.entityId, value, final)
         val pct = (value * 100).roundToInt().coerceIn(0, 100)
         live("${e.entityId}/fan", final) {
             ha.call("fan", "set_percentage", listOf(e.entityId), buildJsonObject { put("percentage", pct) },
@@ -281,6 +298,7 @@ class HearthViewModel(private val app: HearthApp) : ViewModel() {
     }
 
     fun setPinned(ids: List<String>) = viewModelScope.launch { store.setPinned(ids) }
+    fun setTileSpan(id: String, span: xyz.draumaz.hearth.data.TileSpan?) = viewModelScope.launch { store.setTileSpan(id, span) }
     fun setCameras(ids: List<String>?) = viewModelScope.launch { store.setCameras(ids) }
     fun setCameraName(id: String, name: String?) = viewModelScope.launch { store.setCameraName(id, name) }
     fun setWatchEntities(ids: List<String>?) = viewModelScope.launch { store.setWatchEntities(ids) }
@@ -292,6 +310,7 @@ class HearthViewModel(private val app: HearthApp) : ViewModel() {
     fun setCameraRefresh(sec: Int) = viewModelScope.launch { store.setCameraRefresh(sec) }
     fun setAmbientMotion(on: Boolean) = viewModelScope.launch { store.setAmbientMotion(on) }
     fun setDevicesByType(on: Boolean) = viewModelScope.launch { store.setDevicesByType(on) }
+    fun setSectionCollapsed(key: String, collapsed: Boolean) = viewModelScope.launch { store.setSectionCollapsed(key, collapsed) }
     fun setDynamicColor(on: Boolean) = viewModelScope.launch { store.setDynamicColor(on) }
 
     // ---------------------------------------------------------------------------------------

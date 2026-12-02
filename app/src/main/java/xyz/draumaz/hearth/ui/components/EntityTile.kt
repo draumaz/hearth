@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -57,6 +58,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.changedToUp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
@@ -82,11 +85,18 @@ import xyz.draumaz.hearth.ui.theme.HearthTheme
 
 private enum class Gesture { Tap, LongPress, Drag, Cancel }
 
-/** A tile's outline at [roundness] (1 = a full pill, its ends half the tile's height). */
+/**
+ * A tile's outline at [roundness] (1 = a full pill, its ends half the tile's height). The radius
+ * never passes half of [rowHeight], an ordinary tile's height, so a tile resized taller keeps
+ * the same corners on a longer body instead of swelling into a circle.
+ */
 // (CornerSize(Float) is pixels, not percent, and the Int percent overload can't animate smoothly.)
-private fun tileShape(roundness: Float) = RoundedCornerShape(object : CornerSize {
-    override fun toPx(shapeSize: Size, density: Density) = shapeSize.minDimension / 2f * roundness.coerceIn(0f, 1f)
+private fun tileShape(roundness: Float, rowHeight: Dp) = RoundedCornerShape(object : CornerSize {
+    override fun toPx(shapeSize: Size, density: Density) = tileCorner(shapeSize, roundness, with(density) { rowHeight.toPx() })
 })
+
+private fun tileCorner(size: Size, roundness: Float, rowHeightPx: Float) =
+    minOf(size.minDimension, rowHeightPx) / 2f * roundness.coerceIn(0f, 1f)
 
 /**
  * A scrub across the whole range turns the badge this far: just over half a turn. Faster and
@@ -130,6 +140,8 @@ fun EntityTile(
     editing: Boolean = false,
     selected: Boolean = false,
     minHeight: Dp = 84.dp,
+    liveLevel: Float? = null,
+    layout: TileLayout = TileLayout.Row,
 ) {
     val scheme = MaterialTheme.colorScheme
     val dark = HearthTheme.dark
@@ -140,7 +152,8 @@ fun EntityTile(
     // The light's level, which a scrub overrides until Home Assistant catches up.
     val canScrub = onScrub != null && entity != null && !unavailable &&
         ((entity.kind == EntityKind.Light && entity.supportsBrightness) || (entity.kind == EntityKind.Fan && entity.supportsFanSpeed))
-    val reported = when (entity?.kind) {
+    // A level being dragged elsewhere (the controls sheet) wins over what HA last reported.
+    val reported = if (liveLevel != null && canScrub) liveLevel else when (entity?.kind) {
         // A guessed "on" with no level yet (a light not seen on since the app started) stays
         // dark until Home Assistant says how bright, rather than flashing full.
         EntityKind.Light -> if (entity.state == "on") entity.brightness ?: (if (entity.optimistic) 0f else 1f) else 0f
@@ -158,7 +171,11 @@ fun EntityTile(
     // soon as it leaves 0 %, dark the moment it reaches it, without waiting for the light to
     // report back. Taps and everything else still go by the real state.
     val held = scrubbing || System.currentTimeMillis() < heldUntil
-    val active = if (held) scrubValue > 0f else entity?.isActive == true
+    val active = when {
+        held -> scrubValue > 0f
+        liveLevel != null && canScrub -> liveLevel > 0f
+        else -> entity?.isActive == true
+    }
     val shown = entity?.takeIf { it.isActive != active }?.copy(state = if (active) "on" else "off") ?: entity
     val colors = tileColors(shown, scheme, dark)
     val container by animateColorAsState(colors.container, ExpressiveSprings.defaultEffects(), label = "tileContainer")
@@ -169,7 +186,7 @@ fun EntityTile(
 
     val level by animateFloatAsState(
         if (held) scrubValue else reported,
-        if (scrubbing) ExpressiveSprings.fastEffects() else ExpressiveSprings.defaultSpatial(),
+        if (scrubbing || liveLevel != null) ExpressiveSprings.fastEffects() else ExpressiveSprings.defaultSpatial(),
         label = "tileLevel",
     )
 
@@ -277,14 +294,36 @@ fun EntityTile(
         }
     }
 
+    // A lit light glows past its tile, in its own colour, as strongly as it's bright. Drawn
+    // before the layer, which clips to the tile's shape; blurred natively, since Compose has no
+    // blur for a shape's edge (BlurMaskFilter is hardware-accelerated from Android 9).
+    val isLight = entity?.kind == EntityKind.Light
+    val glowPaint = remember { android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG) }
+    val glowBlur = remember { floatArrayOf(-1f) } // the radius glowPaint's filter was made for
+    val glowMax = if (dark) 0.5f else 0.38f
     Box(
         modifier
+            .drawBehind {
+                if (!isLight || level < 0.01f) return@drawBehind
+                val blur = kotlin.math.round((14.dp + 12.dp * level).toPx()) // whole pixels, so a fade remakes the filter less often
+                if (glowBlur[0] != blur) {
+                    glowPaint.maskFilter = android.graphics.BlurMaskFilter(blur, android.graphics.BlurMaskFilter.Blur.NORMAL)
+                    glowBlur[0] = blur
+                }
+                glowPaint.color = badge.copy(alpha = glowMax * level).toArgb()
+                val inset = 4.dp.toPx() // tucked in, so the glow rises from under the tile
+                val r = tileCorner(size, roundness.value, minHeight.toPx())
+                drawContext.canvas.nativeCanvas.drawRoundRect(
+                    inset, inset + 2.dp.toPx(), size.width - inset, size.height - inset + 2.dp.toPx(),
+                    r, r, glowPaint,
+                )
+            }
             .graphicsLayer {
                 val s = pressScale * squish.value
                 scaleX = s; scaleY = s
                 if (editing) rotationZ = sin((wiggle.floatValue * 2.2f + wigglePhase) * 6.283f) * 1.6f
                 alpha = if (unavailable) 0.55f else 1f
-                shape = tileShape(roundness.value)
+                shape = tileShape(roundness.value, minHeight)
                 clip = true
             }
             .background(container)
@@ -302,7 +341,7 @@ fun EntityTile(
                 // Twice the width, as the layer's clip shaves off the outer half.
                 if (border != null) {
                     drawOutline(
-                        tileShape(roundness.value).createOutline(size, layoutDirection, this),
+                        tileShape(roundness.value, minHeight).createOutline(size, layoutDirection, this),
                         border.brush,
                         style = Stroke(border.width.toPx() * 2),
                     )
@@ -422,12 +461,18 @@ fun EntityTile(
                 }
             }
             .heightIn(min = minHeight)
-            // A little more room at the ends than top and bottom, so the badge sits concentric
-            // in the round cap and the text stays clear of the far one.
-            .padding(start = 18.dp, end = 20.dp, top = 14.dp, bottom = 14.dp),
-        contentAlignment = Alignment.CenterStart,
+            .then(
+                when (layout) {
+                    // A little more room at the ends than top and bottom, so the badge sits
+                    // concentric in the round cap and the text stays clear of the far one.
+                    TileLayout.Row -> Modifier.padding(start = 18.dp, end = 20.dp, top = 14.dp, bottom = 14.dp)
+                    TileLayout.Stacked -> Modifier.padding(18.dp)
+                    TileLayout.Compact -> Modifier
+                }
+            ),
+        contentAlignment = if (layout == TileLayout.Compact) Alignment.Center else Alignment.CenterStart,
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        val badgeView = @Composable {
             Box(
                 Modifier
                     .size(46.dp)
@@ -469,6 +514,8 @@ fun EntityTile(
                     }
                 }
             }
+        }
+        val textView = @Composable {
             Column(Modifier.fillMaxWidth()) {
                 Text(
                     entity?.name ?: entityId,
@@ -499,5 +546,22 @@ fun EntityTile(
                 }
             }
         }
+        when (layout) {
+            TileLayout.Row -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                badgeView(); textView()
+            }
+            // Badge up top, name along the bottom, as a tall card reads.
+            TileLayout.Stacked -> Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
+                badgeView(); textView()
+            }
+            TileLayout.Compact -> badgeView()
+        }
     }
 }
+
+/**
+ * How a tile arranges itself for the room it's given: [Row], badge beside the name (the usual);
+ * [Stacked], badge above the name, for a tall tile; [Compact], the badge alone, for a tile too
+ * narrow for words (its name is still read out, and shown in its controls).
+ */
+enum class TileLayout { Row, Stacked, Compact }

@@ -32,6 +32,9 @@ import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
@@ -117,6 +120,7 @@ fun DevicesScreen(
     val tempUnit = config?.temperatureUnit ?: "°C"
     val pinned = settings?.pinned.orEmpty().toSet()
     val byType = settings?.devicesByType ?: true
+    val collapsedSections = settings?.collapsedSections.orEmpty()
 
     // Grouping only depends on which entities exist and where, not their states, so it
     // isn't redone on every state change.
@@ -212,20 +216,35 @@ fun DevicesScreen(
             }
         }
         sections.forEach { (room, roomIds) ->
+            // Per view, so folding "Lights" by type leaves a room called Lights alone.
+            val sectionKey = (if (byType) "type:" else "room:") + room
+            val collapsed = sectionKey in collapsedSections
             item(key = "section:$room", span = { GridItemSpan(maxLineSpan) }) {
                 val active = roomIds.count { entities[it]?.isActive == true }
-                Row(Modifier.padding(start = 4.dp, top = 14.dp).animateItem(), verticalAlignment = Alignment.Bottom) {
-                    Text(room, style = MaterialTheme.typography.titleLargeEmphasized)
-                    Spacer(Modifier.size(10.dp))
-                    Text(
-                        if (active > 0) "$active on" else "${roomIds.size}",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(bottom = 3.dp),
-                    )
+                Row(Modifier.padding(start = 4.dp, top = 6.dp).animateItem(), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.weight(1f), verticalAlignment = Alignment.Bottom) {
+                        Text(room, style = MaterialTheme.typography.titleLargeEmphasized)
+                        Spacer(Modifier.size(10.dp))
+                        Text(
+                            if (active > 0) "$active on" else "${roomIds.size}",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(bottom = 3.dp),
+                        )
+                    }
+                    // Points down while open, turns to point sideways when folded away.
+                    val turn by animateFloatAsState(if (collapsed) -90f else 0f, ExpressiveSprings.bouncy(), label = "sectionChevron")
+                    IconButton(onClick = { haptics.tick(); vm.setSectionCollapsed(sectionKey, !collapsed) }) {
+                        Icon(
+                            Icons.Rounded.KeyboardArrowDown,
+                            if (collapsed) "Expand $room" else "Collapse $room",
+                            Modifier.graphicsLayer { rotationZ = turn },
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
             }
-            items(roomIds, key = { "d:$room:$it" }) { id ->
+            if (!collapsed) items(roomIds, key = { "d:$room:$it" }) { id ->
                 Box(Modifier.animateItem(placementSpec = ExpressiveSprings.bouncy(IntOffset.VisibilityThreshold))) {
                     EntityTile(
                         entityId = id,
@@ -235,6 +254,7 @@ fun DevicesScreen(
                         onOpen = { e -> if (e.kind == EntityKind.Camera) onCamera(e.entityId) else onOpen(e.entityId) },
                         onScrub = { e, v, final -> if (e.kind == EntityKind.Fan) vm.setFanSpeed(e, v, final) else vm.setBrightness(e, v, final) },
                         selected = id == selected,
+                        liveLevel = vm.dragLevels[id],
                         modifier = Modifier.fillMaxWidth(),
                     )
                     AnimatedVisibility(
