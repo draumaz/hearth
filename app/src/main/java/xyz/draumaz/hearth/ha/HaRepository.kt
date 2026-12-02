@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.BitmapFactory
 import android.net.ConnectivityManager
 import android.net.Network
+import android.net.NetworkCapabilities
 import android.util.LruCache
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -24,6 +25,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.mapNotNull
@@ -64,9 +66,9 @@ class HaRepository(
 
     val http: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(10, TimeUnit.SECONDS)
-        .readTimeout(20, TimeUnit.SECONDS)
-        // Notices a dead socket (Wi-Fi dropped without a FIN) within a minute.
-        .pingInterval(30, TimeUnit.SECONDS)
+        .readTimeout(15, TimeUnit.SECONDS)
+        // Notices a dead socket (NAT drop or VPN roam without a FIN) within ~30s.
+        .pingInterval(15, TimeUnit.SECONDS)
         .build()
 
     private val stateDispatcher = Dispatchers.Default.limitedParallelism(1)
@@ -105,6 +107,9 @@ class HaRepository(
     @Volatile private var socket: HaSocket? = null
     private var sessionJob: Job? = null
     private var stopJob: Job? = null
+    private var probeJob: Job? = null
+    private var activeNetwork: Network? = null
+    private var activeTransports: Int = 0
     @Volatile private var foreground = false
     /** Holders of [hold]; touched only on the main thread (scope). */
     @Volatile private var holds = 0
@@ -134,13 +139,105 @@ class HaRepository(
                 scheduleStopIfIdle()
             }
         })
-        app.getSystemService(ConnectivityManager::class.java)?.registerDefaultNetworkCallback(
-            object : ConnectivityManager.NetworkCallback() {
-                override fun onAvailable(network: Network) {
-                    if (foreground || holds > 0) retrySignal.trySend(Unit)
+        val cm = app.getSystemService(ConnectivityManager::class.java)
+        if (cm != null) {
+            activeNetwork = cm.activeNetwork
+            activeTransports = transportsOf(cm.getNetworkCapabilities(activeNetwork))
+            cm.registerDefaultNetworkCallback(
+                object : ConnectivityManager.NetworkCallback() {
+                    override fun onAvailable(network: Network) {
+                        val caps = cm.getNetworkCapabilities(network)
+                        scope.launch { onNetworkAvailable(network, transportsOf(caps)) }
+                    }
+
+                    override fun onLost(network: Network) {
+                        scope.launch { onNetworkLost(network) }
+                    }
+
+                    override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
+                        val transports = transportsOf(capabilities)
+                        scope.launch { onNetworkTransportsChanged(network, transports) }
+                    }
+                }
+            )
+        }
+    }
+
+    /**
+     * When the default network switches (e.g. 5G -> Wi-Fi), any TCP socket bound to the old
+     * interface becomes a zombie (no FIN arrives) and any in-flight connect hangs on the dead
+     * route. Tear it down immediately so active holders reconnect on the new network and
+     * grace-period sessions don't hand a dead socket to the next Quick Settings tap.
+     */
+    private fun onNetworkAvailable(network: Network, transports: Int) {
+        val switched = activeNetwork != network
+        activeNetwork = network
+        activeTransports = transports
+        if (switched) {
+            http.connectionPool.evictAll()
+            if (foreground || holds > 0) restartSession()
+            else {
+                stopJob?.cancel()
+                stopSession(graceful = false)
+            }
+        } else if ((foreground || holds > 0) && _connection.value is ConnectionState.Failed) {
+            retrySignal.trySend(Unit)
+        }
+    }
+
+    private fun onNetworkLost(network: Network) {
+        if (activeNetwork != network) return
+        activeNetwork = null
+        activeTransports = 0
+        http.connectionPool.evictAll()
+        if (foreground || holds > 0) restartSession()
+        else {
+            stopJob?.cancel()
+            stopSession(graceful = false)
+        }
+    }
+
+    /**
+     * Under a VPN (e.g. Tailscale), the default [Network] stays the VPN interface across a
+     * 5G -> Wi-Fi switch while its underlying transport changes. Probe the socket with a short
+     * HA ping rather than blindly dropping a working VPN tunnel.
+     */
+    private fun onNetworkTransportsChanged(network: Network, transports: Int) {
+        if (network != activeNetwork || transports == activeTransports) return
+        val hadTransports = activeTransports != 0
+        activeTransports = transports
+        if (!hadTransports) return
+        http.connectionPool.evictAll()
+        val s = socket ?: return
+        if (s.isClosed) return
+        probeJob?.cancel()
+        probeJob = scope.launch {
+            val alive = try {
+                s.command("ping", timeoutMs = ProbeTimeoutMs)
+                true
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                false
+            }
+            if (!alive && socket === s) {
+                if (foreground || holds > 0) restartSession()
+                else {
+                    stopJob?.cancel()
+                    stopSession(graceful = false)
                 }
             }
-        )
+        }
+    }
+
+    private fun transportsOf(caps: NetworkCapabilities?): Int {
+        if (caps == null) return 0
+        var mask = 0
+        if (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) mask = mask or 1
+        if (caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)) mask = mask or 2
+        if (caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)) mask = mask or 4
+        if (caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) mask = mask or 8
+        return mask
     }
 
     /**
@@ -173,6 +270,18 @@ class HaRepository(
         }
     }
 
+    /**
+     * Waits up to [timeoutMs] for a live [ConnectionState.Connected] session (returning early if
+     * auth fails). Callers should hold the session via [hold].
+     */
+    suspend fun awaitConnected(timeoutMs: Long = 10_000): Boolean =
+        withTimeoutOrNull(timeoutMs) {
+            connection.first {
+                (it is ConnectionState.Connected && socket?.isClosed == false) ||
+                    (it is ConnectionState.Failed && it.authFailed)
+            }
+        } is ConnectionState.Connected
+
     fun retryNow() {
         retrySignal.trySend(Unit)
         if (sessionJob?.isActive != true) start()
@@ -180,16 +289,36 @@ class HaRepository(
 
     private fun start() {
         val creds = _credentials.value ?: return
-        if (sessionJob?.isActive == true) return
+        if (sessionJob?.isActive == true) {
+            // Wake a backed-off session immediately when a new caller (e.g. Quick Settings) asks for it.
+            if (_connection.value is ConnectionState.Failed) retrySignal.trySend(Unit)
+            return
+        }
         sessionJob = scope.launch { runSessions(creds) }
     }
 
-    private fun stopSession() {
-        sessionJob?.cancel()
-        sessionJob = null
-        socket?.close()
+    private fun stopSession(graceful: Boolean = true) {
+        probeJob?.cancel()
+        probeJob = null
+        val s = socket
         socket = null
         _connection.value = ConnectionState.Idle
+        sessionJob?.cancel()
+        sessionJob = null
+        if (graceful) s?.close() else s?.cancel()
+    }
+
+    private fun restartSession() {
+        stopJob?.cancel()
+        probeJob?.cancel()
+        probeJob = null
+        val creds = _credentials.value ?: return
+        val s = socket
+        socket = null
+        _connection.value = ConnectionState.Connecting
+        sessionJob?.cancel()
+        s?.cancel()
+        sessionJob = scope.launch { runSessions(creds) }
     }
 
     private suspend fun runSessions(creds: Credentials) {
@@ -204,6 +333,17 @@ class HaRepository(
                     bootstrap(session)
                     attempt = 0
                     _connection.value = ConnectionState.Connected
+                    // Rooms and device metadata are large and not needed to act on entities;
+                    // load them in the background once states are live.
+                    launch {
+                        try {
+                            _registry.value = loadRegistry(session)
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Throwable) {
+                            // Optional metadata; entities remain usable without it.
+                        }
+                    }
                     for (event in session.events) handleEvent(event)
                 }
                 IOException("Connection closed")
@@ -215,8 +355,9 @@ class HaRepository(
             } catch (e: Throwable) {
                 e
             } finally {
-                socket?.close()
+                val s = socket
                 socket = null
+                s?.close()
             }
             attempt++
             val waitSec = min(30, 1 shl min(attempt, 5))
@@ -233,7 +374,6 @@ class HaRepository(
         s.command("subscribe_events") { put("event_type", "state_changed") }
         val configJob = async { s.command("get_config") }
         val statesJob = async { s.command("get_states", timeoutMs = 45_000) }
-        val registryJob = async { runCatching { loadRegistry(s) }.getOrNull() }
 
         (configJob.await() as? JsonObject)?.let { c ->
             val units = c["unit_system"] as? JsonObject
@@ -250,7 +390,6 @@ class HaRepository(
             _entities.value = HashMap(working)
         }
         _loaded.value = true
-        registryJob.await()?.let { _registry.value = it }
     }
 
     private suspend fun loadRegistry(s: HaSocket): Registry = coroutineScope {
@@ -348,15 +487,33 @@ class HaRepository(
             }
 
         val s = socket
-        val result = if (s == null) {
+        val result = if (s == null || s.isClosed) {
             Result.failure(IOException("Not connected to Home Assistant"))
         } else {
             try {
-                s.command("call_service") {
-                    put("domain", domain)
-                    put("service", service)
-                    put("service_data", data)
-                    put("target", buildJsonObject { put("entity_id", JsonArray(entityIds.map(::JsonPrimitive))) })
+                coroutineScope {
+                    // If call_service stalls (e.g. a zombie socket without a network callback),
+                    // probe with an HA ping: a slow script still pongs, a dead socket doesn't.
+                    val probe = launch {
+                        delay(CallProbeDelayMs)
+                        try {
+                            s.command("ping", timeoutMs = ProbeTimeoutMs)
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Throwable) {
+                            s.cancel()
+                        }
+                    }
+                    try {
+                        s.command("call_service") {
+                            put("domain", domain)
+                            put("service", service)
+                            put("service_data", data)
+                            put("target", buildJsonObject { put("entity_id", JsonArray(entityIds.map(::JsonPrimitive))) })
+                        }
+                    } finally {
+                        probe.cancel()
+                    }
                 }
                 Result.success(Unit)
             } catch (e: CancellationException) {
@@ -513,6 +670,8 @@ class HaRepository(
         const val EmitIntervalMs = 48L
         const val BackgroundGraceMs = 15_000L
         const val OptimisticTimeoutMs = 6_000L
+        const val CallProbeDelayMs = 3_000L
+        const val ProbeTimeoutMs = 3_000L
         const val MaxFrameBytes = 8L * 1024 * 1024
         val JpegStart = byteArrayOf(0xFF.toByte(), 0xD8.toByte()).toByteString()
         val JpegEnd = byteArrayOf(0xFF.toByte(), 0xD9.toByte()).toByteString()

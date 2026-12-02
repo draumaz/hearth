@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.drawable.Icon
 import android.os.Build
+import android.os.SystemClock
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 import kotlinx.coroutines.CoroutineScope
@@ -19,13 +20,12 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
 import xyz.draumaz.hearth.HearthApp
 import xyz.draumaz.hearth.MainActivity
 import xyz.draumaz.hearth.R
-import xyz.draumaz.hearth.ha.ConnectionState
 import xyz.draumaz.hearth.ha.EntityKind
 import xyz.draumaz.hearth.ha.EntityState
+import xyz.draumaz.hearth.ha.isTransportFailure
 import xyz.draumaz.hearth.ui.components.icon
 import xyz.draumaz.hearth.ui.components.stateLabel
 
@@ -142,16 +142,28 @@ abstract class EntityTileService(private val slot: Int) : TileService() {
     private suspend fun toggle(id: String) {
         val release = app.ha.hold()
         try {
-            withTimeoutOrNull(8_000) { app.ha.connection.first { it == ConnectionState.Connected } } ?: return
-            val e = app.ha.entities.value[id]?.takeIf { !it.isUnavailable } ?: return
-            if (e.kind == EntityKind.Lock) {
-                // The last guard: whatever got here, a lock doesn't move while the phone is locked.
-                if (isLocked) return
-                // Anything but locked (unlocked, open, jammed) locks; HA has no lock toggle.
-                val unlock = e.state == "locked"
-                app.ha.call("lock", if (unlock) "unlock" else "lock", listOf(id), predict = { it.copy(state = if (unlock) "unlocking" else "locking") })
-            } else {
-                app.ha.call(e.domain, "toggle", listOf(id), predict = { it.copy(state = if (it.state == "on") "off" else "on") })
+            val deadline = SystemClock.elapsedRealtime() + ActionTimeoutMs
+            repeat(2) { attempt ->
+                val remaining = deadline - SystemClock.elapsedRealtime()
+                if (remaining <= 0 || !app.ha.awaitConnected(remaining)) return
+                val e = app.ha.entities.value[id]?.takeIf { !it.isUnavailable } ?: return
+                val result = if (e.kind == EntityKind.Lock) {
+                    // The last guard: whatever got here, a lock doesn't move while the phone is locked.
+                    if (isLocked) return
+                    // Anything but locked (unlocked, open, jammed) locks; HA has no lock toggle.
+                    val unlock = e.state == "locked"
+                    app.ha.call("lock", if (unlock) "unlock" else "lock", listOf(id), predict = { it.copy(state = if (unlock) "unlocking" else "locking") })
+                } else {
+                    // Explicit turn_on/turn_off so a retry after a mid-call network switch is idempotent.
+                    val turnOn = e.state != "on"
+                    val service = when {
+                        e.domain == "valve" -> "toggle"
+                        turnOn -> "turn_on"
+                        else -> "turn_off"
+                    }
+                    app.ha.call(e.domain, service, listOf(id), predict = { it.copy(state = if (turnOn) "on" else "off") })
+                }
+                if (result.isSuccess || attempt > 0 || !result.isTransportFailure()) return
             }
         } finally {
             release()
@@ -174,6 +186,7 @@ abstract class EntityTileService(private val slot: Int) : TileService() {
 
     companion object {
         const val SlotCount = 6
+        private const val ActionTimeoutMs = 10_000L
 
         private val services = listOf(
             EntityTile1::class.java, EntityTile2::class.java, EntityTile3::class.java,

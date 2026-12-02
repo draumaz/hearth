@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.res.ColorStateList
 import androidx.core.net.toUri
 import android.os.Build
+import android.os.SystemClock
 import android.service.controls.Control
 import android.service.controls.ControlsProviderService
 import android.service.controls.DeviceTypes
@@ -37,11 +38,11 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import xyz.draumaz.hearth.HearthApp
 import xyz.draumaz.hearth.MainActivity
-import xyz.draumaz.hearth.ha.ConnectionState
 import xyz.draumaz.hearth.ha.EntityKind
 import xyz.draumaz.hearth.ha.EntityState
 import xyz.draumaz.hearth.ha.HaConfig
 import xyz.draumaz.hearth.ha.Registry
+import xyz.draumaz.hearth.ha.isTransportFailure
 import xyz.draumaz.hearth.ui.components.stateLabel
 import xyz.draumaz.hearth.ui.withAttr
 import java.util.concurrent.Flow.Publisher
@@ -124,15 +125,19 @@ class HearthControlsService : ControlsProviderService() {
         scope.launch {
             val release = app.ha.hold()
             try {
-                val connected = withTimeoutOrNull(8_000) {
-                    app.ha.connection.first { it == ConnectionState.Connected }
-                } != null
-                val entity = app.ha.entities.value[controlId]
-                if (!connected || entity == null) {
-                    consumer.accept(ControlAction.RESPONSE_FAIL)
-                    return@launch
+                val deadline = SystemClock.elapsedRealtime() + 10_000L
+                var ok = false
+                repeat(2) { attempt ->
+                    val remaining = deadline - SystemClock.elapsedRealtime()
+                    if (remaining <= 0 || !app.ha.awaitConnected(remaining)) return@repeat
+                    val entity = app.ha.entities.value[controlId] ?: return@repeat
+                    val result = perform(entity, action)
+                    if (result.isSuccess) {
+                        ok = true
+                        return@repeat
+                    }
+                    if (attempt > 0 || !result.isTransportFailure()) return@repeat
                 }
-                val ok = perform(entity, action)
                 consumer.accept(if (ok) ControlAction.RESPONSE_OK else ControlAction.RESPONSE_FAIL)
             } finally {
                 release()
@@ -151,11 +156,11 @@ class HearthControlsService : ControlsProviderService() {
     // Actions
     // -----------------------------------------------------------------------------------------
 
-    private suspend fun perform(e: EntityState, action: ControlAction): Boolean {
+    private suspend fun perform(e: EntityState, action: ControlAction): Result<Unit> {
         val ha = app.ha
         val id = listOf(e.entityId)
         fun obj(block: kotlinx.serialization.json.JsonObjectBuilder.() -> Unit) = buildJsonObject(block)
-        val result = when (action) {
+        return when (action) {
             is BooleanAction -> {
                 val on = action.newState
                 when (e.kind) {
@@ -181,17 +186,16 @@ class HearthControlsService : ControlsProviderService() {
                         predict = { it.withAttr("volume_level", JsonPrimitive(pct / 100f)) })
                     EntityKind.Climate -> ha.call(e.domain, "set_temperature", id, obj { put("temperature", v.toDouble()) },
                         predict = { it.withAttr("temperature", JsonPrimitive(v.toDouble())) })
-                    else -> return false
+                    else -> Result.failure(UnsupportedOperationException())
                 }
             }
             is ModeAction -> {
-                val mode = hvacFor(action.newMode, e.hvacModes) ?: return false
+                val mode = hvacFor(action.newMode, e.hvacModes) ?: return Result.failure(UnsupportedOperationException())
                 ha.call("climate", "set_hvac_mode", id, obj { put("hvac_mode", mode) }, predict = { it.copy(state = mode) })
             }
             is CommandAction -> ha.call(e.domain, if (e.domain == "button" || e.domain == "input_button") "press" else "turn_on", id)
-            else -> return false
+            else -> Result.failure(UnsupportedOperationException())
         }
-        return result.isSuccess
     }
 
     // -----------------------------------------------------------------------------------------

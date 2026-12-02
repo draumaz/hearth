@@ -45,9 +45,12 @@ class HaSocket private constructor(
     var haVersion: String = ""
         private set
 
+    @Volatile var isClosed: Boolean = false
+        private set
+
     /**
      * Sends [type] with [fields] and waits for its result. Throws [CommandFailedException] if
-     * Home Assistant refuses it, or [IOException] if the session dies first.
+     * Home Assistant refuses it, or [IOException] if the session dies or times out first.
      */
     suspend fun command(type: String, timeoutMs: Long = 20_000, fields: JsonObjectBuilderScope.() -> Unit = {}): JsonElement {
         val id = nextId.getAndIncrement()
@@ -64,13 +67,24 @@ class HaSocket private constructor(
         }
         return try {
             withTimeout(timeoutMs) { deferred.await() }
+        } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
+            // Subclass of CancellationException; translate so callers don't treat a command timeout
+            // as their own coroutine being cancelled (and skip rollback).
+            throw IOException("Timed out waiting for Home Assistant", e)
         } finally {
             pending.remove(id)
         }
     }
 
     fun close() {
+        isClosed = true
         socket.close(1000, null)
+    }
+
+    /** Aborts the underlying socket immediately, without waiting for a close handshake. */
+    fun cancel() {
+        isClosed = true
+        socket.cancel()
     }
 
     /** Reads frames until the socket closes. Runs for the life of the session. */
@@ -114,6 +128,7 @@ class HaSocket private constructor(
     }
 
     private fun failAll(cause: Throwable) {
+        isClosed = true
         val error = cause as? IOException ?: IOException(cause.message, cause)
         pending.values.forEach { it.completeExceptionally(error) }
         pending.clear()
@@ -221,3 +236,9 @@ class JsonObjectBuilderScope internal constructor(private val b: kotlinx.seriali
 }
 
 internal fun emptyJson() = JsonObject(emptyMap())
+
+/** True when a call failed because the connection broke or timed out, not because HA refused it. */
+internal fun Result<*>.isTransportFailure(): Boolean {
+    val e = exceptionOrNull() ?: return false
+    return e is IOException && e !is CommandFailedException && e !is AuthFailedException
+}
