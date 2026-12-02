@@ -85,7 +85,8 @@ adb shell am start -n xyz.draumaz.hearth.debug/xyz.draumaz.hearth.MainActivity
   stepping with each throttled call. A lit light's tile glows past its edges, in its colour, by
   brightness.
 - Home's backdrop (`HomeBackdrop`) is a faint dot grid that drifts with scroll only; it never
-  animates by itself. Devices sections fold (`Settings.collapsedSections`, per Types/Rooms view).
+  animates by itself; with `Settings.sunArc` on (off by default) it adds a faint dotted sun path
+  (`SunPath`, from `sun.sun`) in Home's empty space below the tiles. Devices sections fold (`Settings.collapsedSections`, per Types/Rooms view).
 - The full-screen camera takes predictive back (`PredictiveBackHandler`) on the same
   layout-based shrink as its swipe-down, so committing morphs into the card from mid-gesture.
   Home's camera card swaps frames without a crossfade; the LIVE dot blinks per frame instead.

@@ -174,6 +174,11 @@ fun SettingsScreen(vm: HearthViewModel, listState: LazyListState, topPadding: Dp
                 haptics.toggle(it); vm.setAmbientMotion(it)
             }
         }
+        item {
+            SwitchRow("Sun arc", s.sunArc, subtitle = "The sun's path across the day, faintly, in Home's empty space") {
+                haptics.toggle(it); vm.setSunArc(it)
+            }
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             item {
                 SwitchRow("Wallpaper colours", s.dynamicColor, subtitle = "Off uses Hearth's own warm palette") {

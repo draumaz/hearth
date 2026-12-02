@@ -21,6 +21,8 @@ data class Settings(
     val cameraRefreshSec: Int = 3,
     /** Idle spinning and morphing of active tiles. Off holds everything still between touches. */
     val ambientMotion: Boolean = true,
+    /** The sun's path drawn in Home's empty space (needs `sun.sun`). Off unless chosen. */
+    val sunArc: Boolean = false,
     val devicesByType: Boolean = true,
     val dynamicColor: Boolean = true,
     /** Display names the user gave cameras ("Apartment" for "Tapo C200 SD Stream (Direct)"). */
@@ -67,6 +69,7 @@ class SettingsStore(context: Context) {
             cameras = p[CAMERAS]?.split(SEP)?.filter { it.isNotBlank() },
             cameraRefreshSec = p[CAMERA_REFRESH] ?: 3,
             ambientMotion = p[AMBIENT] ?: true,
+            sunArc = p[SUN_ARC] ?: false,
             devicesByType = p[DEVICES_BY_TYPE] ?: true,
             dynamicColor = p[DYNAMIC] ?: true,
             cameraNames = p[CAMERA_NAMES].orEmpty().lineSequence().mapNotNull { line ->
@@ -128,6 +131,7 @@ class SettingsStore(context: Context) {
     suspend fun setWatchCameraQuality(preset: String) = store.edit { it[WATCH_QUALITY] = preset }
     suspend fun setCameraRefresh(sec: Int) = store.edit { it[CAMERA_REFRESH] = sec }
     suspend fun setAmbientMotion(on: Boolean) = store.edit { it[AMBIENT] = on }
+    suspend fun setSunArc(on: Boolean) = store.edit { it[SUN_ARC] = on }
     suspend fun setDevicesByType(on: Boolean) = store.edit { it[DEVICES_BY_TYPE] = on }
     /** [span] null (or the default) forgets the tile's size. */
     suspend fun setTileSpan(id: String, span: TileSpan?) = store.edit { p ->
@@ -151,6 +155,7 @@ class SettingsStore(context: Context) {
         val CAMERAS = stringPreferencesKey("cameras")
         val CAMERA_REFRESH = intPreferencesKey("camera_refresh_sec")
         val AMBIENT = booleanPreferencesKey("ambient_motion")
+        val SUN_ARC = booleanPreferencesKey("sun_arc")
         val DEVICES_BY_TYPE = booleanPreferencesKey("devices_by_type")
         val DYNAMIC = booleanPreferencesKey("dynamic_color")
         val CAMERA_NAMES = stringPreferencesKey("camera_names")

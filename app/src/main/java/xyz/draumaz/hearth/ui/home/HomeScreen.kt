@@ -144,7 +144,7 @@ fun HomeScreen(
     // a couple of favourites read as a cosy panel rather than a few chips in a big space.
     val side = if (roomy) 24.dp else 16.dp
     Box(Modifier.fillMaxSize()) {
-    HomeBackdrop(gridState, Modifier.matchParentSize())
+    HomeBackdrop(gridState, entities["sun.sun"].takeIf { settings?.sunArc == true }, Modifier.matchParentSize())
     LazyVerticalGrid(
         columns = GridCells.Adaptive(minSize = if (roomy) 220.dp else 164.dp),
         state = gridState,
