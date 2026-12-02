@@ -3,14 +3,11 @@ package xyz.draumaz.hearth.ui.home
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.BoundsTransform
-import androidx.compose.animation.Crossfade
 import androidx.compose.animation.SharedTransitionScope
-import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -54,6 +51,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -226,6 +224,8 @@ private fun CameraCard(
     val resumed = rememberResumed()
     var frame by remember(camera.entityId) { mutableStateOf<ImageBitmap?>(null) }
     var failed by remember(camera.entityId) { mutableStateOf(false) }
+    // Counts fresh frames, so the live dot can blink as each one lands.
+    var frames by remember(camera.entityId) { mutableIntStateOf(0) }
     val widthPx = with(LocalDensity.current) { 720.dp.roundToPx() }
 
     LaunchedEffect(camera.entityId, live && resumed, refreshSec) {
@@ -236,7 +236,7 @@ private fun CameraCard(
         }
         while (true) {
             val next = vm.cameraSnapshot(camera.entityId, widthPx)
-            if (next != null) { frame = next; failed = false } else if (frame == null) failed = true
+            if (next != null) { frame = next; failed = false; frames++ } else if (frame == null) failed = true
             delay(refreshSec * 1000L)
         }
     }
@@ -248,8 +248,11 @@ private fun CameraCard(
             .background(MaterialTheme.colorScheme.surfaceContainerHighest)
             .pointerInput(Unit) { detectTapGestures(onTap = { onClick() }, onLongPress = { onLongPress() }) },
     ) {
-        Crossfade(frame, animationSpec = tween(260), label = "frame") { bmp ->
-            if (bmp != null) Image(bmp, camera.name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        // The first picture fades in over the placeholder; later ones simply replace it, as a
+        // video's next frame would. (A crossfade dims both halfway through: a blink each refresh.)
+        val appear by animateFloatAsState(if (frame != null) 1f else 0f, tween(260), label = "frameAppear")
+        frame?.let { bmp ->
+            Image(bmp, camera.name, Modifier.fillMaxSize().graphicsLayer { alpha = appear }, contentScale = ContentScale.Crop)
         }
         when {
             frame == null && failed -> Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -274,21 +277,33 @@ private fun CameraCard(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.align(Alignment.BottomStart).padding(start = 20.dp, bottom = 16.dp, end = 20.dp),
         )
-        if (frame != null) LivePill(live && resumed, Modifier.align(Alignment.TopStart).padding(14.dp))
+        if (frame != null) LivePill(live && resumed, frames, Modifier.align(Alignment.TopStart).padding(14.dp))
     }
 }
 
-/** "LIVE" with a breathing red dot while the card is refreshing; "PAUSED" otherwise. */
+/**
+ * "LIVE" with a red dot that blinks as each fresh frame lands ([frames] counts them), so the
+ * card shows it's refreshing without the picture itself flickering; "PAUSED" otherwise.
+ */
 @Composable
-private fun LivePill(live: Boolean, modifier: Modifier = Modifier) {
-    val breath = rememberInfiniteTransition(label = "live")
-    val pulse by breath.animateFloat(0.35f, 1f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "pulse")
+private fun LivePill(live: Boolean, frames: Int, modifier: Modifier = Modifier) {
+    val blink = remember { Animatable(1f) }
+    LaunchedEffect(frames) {
+        if (frames <= 1) return@LaunchedEffect // the first frame is news enough
+        blink.snapTo(0.15f)
+        blink.animateTo(1f, tween(420))
+    }
     Surface(modifier, shape = CircleShape, color = Color.Black.copy(alpha = 0.45f)) {
         Row(Modifier.padding(horizontal = 10.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(
                 Modifier
                     .size(8.dp)
-                    .graphicsLayer { alpha = if (live) pulse else 0.6f; val s = if (live) 0.8f + 0.3f * pulse else 1f; scaleX = s; scaleY = s }
+                    .graphicsLayer {
+                        alpha = if (live) blink.value else 0.6f
+                        // A little swell as it relights, like an LED catching.
+                        val s = if (live) 1f + 0.25f * (1f - blink.value) * blink.value * 4f else 1f
+                        scaleX = s; scaleY = s
+                    }
                     .background(if (live) Color(0xFFFF4D4D) else Color.White, CircleShape)
             )
             Spacer(Modifier.width(6.dp))
@@ -360,11 +375,39 @@ fun CameraFullscreen(
     val progress = { (dismiss.value / with(density) { 400.dp.toPx() }).coerceIn(0f, 1f) }
     var armed by remember { mutableStateOf(false) }
 
+    // Predictive back: the system's back swipe shrinks the view toward the side it came from and
+    // lets Home show through, as Material's predictive back does; let go to commit, and it morphs
+    // into its card from there (layout-based, like the swipe down), or springs back if cancelled.
+    val back = remember { androidx.compose.animation.core.Animatable(0f) }
+    var backFromLeft by remember { mutableStateOf(true) }
+    var backLift by remember { mutableFloatStateOf(0f) }
+    androidx.activity.compose.PredictiveBackHandler(enabled = !closing) { events ->
+        var startY = Float.NaN
+        try {
+            events.collect { e ->
+                backFromLeft = e.swipeEdge == androidx.activity.BackEventCompat.EDGE_LEFT
+                if (startY.isNaN()) startY = e.touchY
+                // A little of the finger's rise or fall, so the view feels held, not scripted.
+                backLift = (e.touchY - startY) * 0.12f
+                back.snapTo(e.progress)
+            }
+            closing = true
+            onClose()
+        } catch (e: CancellationException) {
+            scope.launch {
+                launch { back.animateTo(0f, ExpressiveSprings.jelly()) }
+                androidx.compose.animation.core.Animatable(backLift).animateTo(0f, ExpressiveSprings.jelly()) { backLift = value }
+            }
+            throw e
+        }
+    }
+    val backEdgeShift = with(density) { 24.dp.toPx() }
+
     // The scrim stays put (and outside the shared bounds) so the home page shows through as it fades.
     Box(
         Modifier
             .fillMaxSize()
-            .graphicsLayer { alpha = 1f - progress() }
+            .graphicsLayer { alpha = (1f - progress() - 0.45f * back.value).coerceIn(0f, 1f) }
             .background(Color.Black)
     )
     Box(
@@ -418,12 +461,18 @@ fun CameraFullscreen(
                 // the card starts from where the view visibly is.
                 .layout { measurable, constraints ->
                     val p = progress()
-                    val s = 1f - 0.22f * p
+                    val b = back.value
+                    val s = 1f - 0.22f * p - 0.12f * b
                     val w = (constraints.maxWidth * s).toInt()
                     val h = (constraints.maxHeight * s).toInt()
                     val placeable = measurable.measure(androidx.compose.ui.unit.Constraints.fixed(w, h))
+                    // Drifts away from the edge the back swipe started at.
+                    val x = (if (backFromLeft) 1f else -1f) * backEdgeShift * b
                     layout(constraints.maxWidth, constraints.maxHeight) {
-                        placeable.place((constraints.maxWidth - w) / 2, (constraints.maxHeight - h) / 2 + dismiss.value.coerceAtLeast(0f).toInt())
+                        placeable.place(
+                            (constraints.maxWidth - w) / 2 + x.toInt(),
+                            (constraints.maxHeight - h) / 2 + dismiss.value.coerceAtLeast(0f).toInt() + (backLift * b).toInt(),
+                        )
                     }
                 }
                 .then(modifier)
@@ -431,7 +480,7 @@ fun CameraFullscreen(
                     // Upward resistance reads as a slight lift rather than a move.
                     translationY = dismiss.value.coerceAtMost(0f)
                     clip = true
-                    shape = RoundedCornerShape((36.dp * progress() * 3f).coerceAtMost(36.dp))
+                    shape = RoundedCornerShape((36.dp * (progress() * 3f + back.value * 2f)).coerceAtMost(36.dp))
                 }
                 .background(Color.Black),
         ) {
@@ -448,7 +497,7 @@ fun CameraFullscreen(
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .graphicsLayer { alpha = 1f - (progress() * 4f).coerceAtMost(1f) }
+                    .graphicsLayer { alpha = 1f - (progress() * 4f + back.value * 3f).coerceAtMost(1f) }
                     .windowInsetsPadding(WindowInsets.safeDrawing)
                     .padding(16.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -469,7 +518,7 @@ fun CameraFullscreen(
                     onMove = { move -> it[move]?.let(vm::nudge) },
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
-                        .graphicsLayer { alpha = 1f - (progress() * 4f).coerceAtMost(1f) }
+                        .graphicsLayer { alpha = 1f - (progress() * 4f + back.value * 3f).coerceAtMost(1f) }
                         .windowInsetsPadding(WindowInsets.safeDrawing)
                         // The pad adds its own touch margin.
                         .padding(bottom = 32.dp - PadMargin),
