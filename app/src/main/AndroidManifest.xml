@@ -101,6 +101,12 @@
                 android:resource="@xml/widget_camera_info" />
         </receiver>
 
+        <!-- Keeps the process unfrozen while a Quick Settings tap finishes after the shade closes. -->
+        <service
+            android:name=".ha.KeepAliveJobService"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+
         <!-- Quick Settings tiles, each switching one entity the user binds it to (a fixed set,
              since Android only offers tiles the manifest declares). -->
         <service

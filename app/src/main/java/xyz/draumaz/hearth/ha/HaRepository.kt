@@ -24,6 +24,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
@@ -105,6 +106,17 @@ class HaRepository(
     private val retrySignal = Channel<Unit>(Channel.CONFLATED)
 
     @Volatile private var socket: HaSocket? = null
+        set(value) {
+            field = value
+            if (value == null) ready.value = null
+        }
+
+    /**
+     * The session once it's authenticated and subscribed to state changes, before the full
+     * state list has loaded: enough to call a service whose outcome the caller already knows
+     * (a Quick Settings tap), and early enough to skip the slowest part of a cold connect.
+     */
+    private val ready = MutableStateFlow<HaSocket?>(null)
     private var sessionJob: Job? = null
     private var stopJob: Job? = null
     private var probeJob: Job? = null
@@ -211,6 +223,13 @@ class HaRepository(
         val s = socket ?: return
         if (s.isClosed) return
         probeJob?.cancel()
+        probeJob = null
+        probe(s)
+    }
+
+    /** Pings [s]; if it doesn't answer, the session is replaced (or dropped, if nobody wants it). */
+    private fun probe(s: HaSocket) {
+        if (probeJob?.isActive == true) return
         probeJob = scope.launch {
             val alive = try {
                 s.command("ping", timeoutMs = ProbeTimeoutMs)
@@ -249,6 +268,10 @@ class HaRepository(
             holds++
             stopJob?.cancel()
             start()
+            // A session kept from earlier can die unnoticed while the process sits cached: frozen,
+            // OkHttp's pings don't run. Check it now, before a Quick Settings tap trusts it.
+            val s = socket
+            if (!foreground && s != null && !s.isClosed && s.quietMs > QuietProbeMs) probe(s)
         }
         val released = java.util.concurrent.atomic.AtomicBoolean(false)
         return {
@@ -281,6 +304,18 @@ class HaRepository(
                     (it is ConnectionState.Failed && it.authFailed)
             }
         } is ConnectionState.Connected
+
+    /**
+     * Waits up to [timeoutMs] for a session that can take commands: authenticated and subscribed,
+     * though its states may still be loading (see [ready]). A probe of a possibly dead session
+     * is waited out first, so a tap doesn't go down a zombie socket. Main thread; hold first.
+     */
+    suspend fun awaitReady(timeoutMs: Long): Boolean = withTimeoutOrNull(timeoutMs) {
+        probeJob?.join()
+        combine(ready, connection) { s, c -> s to c }
+            .first { (s, c) -> (s != null && !s.isClosed) || (c is ConnectionState.Failed && c.authFailed) }
+            .first != null
+    } == true
 
     fun retryNow() {
         retrySignal.trySend(Unit)
@@ -372,6 +407,8 @@ class HaRepository(
      */
     private suspend fun bootstrap(s: HaSocket) = coroutineScope {
         s.command("subscribe_events") { put("event_type", "state_changed") }
+        // From here no change is missed (events queue until the snapshot lands), so calls may go.
+        if (socket === s) ready.value = s
         val configJob = async { s.command("get_config") }
         val statesJob = async { s.command("get_states", timeoutMs = 45_000) }
 
@@ -672,6 +709,8 @@ class HaRepository(
         const val OptimisticTimeoutMs = 6_000L
         const val CallProbeDelayMs = 3_000L
         const val ProbeTimeoutMs = 3_000L
+        /** A kept session silent for longer than this is pinged when something new holds it. */
+        const val QuietProbeMs = 5_000L
         const val MaxFrameBytes = 8L * 1024 * 1024
         val JpegStart = byteArrayOf(0xFF.toByte(), 0xD8.toByte()).toByteString()
         val JpegEnd = byteArrayOf(0xFF.toByte(), 0xD9.toByte()).toByteString()

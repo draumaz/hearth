@@ -1,5 +1,6 @@
 package xyz.draumaz.hearth.ha
 
+import android.os.SystemClock
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.channels.Channel
@@ -48,6 +49,11 @@ class HaSocket private constructor(
     @Volatile var isClosed: Boolean = false
         private set
 
+    @Volatile private var lastHeard = SystemClock.elapsedRealtime()
+
+    /** How long since anything arrived from Home Assistant. */
+    val quietMs: Long get() = SystemClock.elapsedRealtime() - lastHeard
+
     /**
      * Sends [type] with [fields] and waits for its result. Throws [CommandFailedException] if
      * Home Assistant refuses it, or [IOException] if the session dies or times out first.
@@ -91,6 +97,7 @@ class HaSocket private constructor(
     internal suspend fun pump() {
         try {
             for (text in inbox) {
+                lastHeard = SystemClock.elapsedRealtime()
                 val element = runCatching { HaJson.parseToJsonElement(text) }.getOrNull() ?: continue
                 // Coalesced frames are arrays of ordinary messages.
                 if (element is JsonArray) element.forEach { (it as? JsonObject)?.let(::dispatch) }

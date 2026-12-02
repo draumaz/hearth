@@ -25,6 +25,7 @@ import xyz.draumaz.hearth.MainActivity
 import xyz.draumaz.hearth.R
 import xyz.draumaz.hearth.ha.EntityKind
 import xyz.draumaz.hearth.ha.EntityState
+import xyz.draumaz.hearth.ha.KeepAlive
 import xyz.draumaz.hearth.ha.isTransportFailure
 import xyz.draumaz.hearth.ui.components.icon
 import xyz.draumaz.hearth.ui.components.stateLabel
@@ -118,56 +119,109 @@ abstract class EntityTileService(private val slot: Int) : TileService() {
         // Decided here, while the click is current, when the binding is already known.
         val known = boundId
         if (known != null && isLock(known) && isLocked) {
-            unlockAndRun { act() }
+            unlockAndRun { act(shown = null) }
             return
         }
-        act()
+        // What the tile shows is what the tap means. Read now, it lets the call go out as soon as
+        // the session is authenticated, instead of waiting for every state in the house to load.
+        val shown = when (qsTile?.state) {
+            Tile.STATE_ACTIVE -> true
+            Tile.STATE_INACTIVE -> false
+            else -> null
+        }
+        act(shown)
     }
 
-    /** The app's scope, not the listening one: closing the shade mid-call shouldn't cancel it. */
-    private fun act() = app.appScope.launch {
-        val id = app.settings.settings.first().qsTiles[slot]
-        if (id == null || app.ha.credentials.value == null) {
-            openApp(Intent(this@EntityTileService, MainActivity::class.java).putExtra(MainActivity.EXTRA_TILE_SLOT, slot))
-            return@launch
+    /**
+     * The app's scope, not the listening one: closing the shade mid-call shouldn't cancel it.
+     * [KeepAlive] stops the process being frozen once the shade is gone and the call is still out.
+     */
+    private fun act(shown: Boolean?) = app.appScope.launch {
+        KeepAlive.during(app) {
+            val id = app.settings.settings.first().qsTiles[slot]
+            if (id == null || app.ha.credentials.value == null) {
+                openApp(Intent(this@EntityTileService, MainActivity::class.java).putExtra(MainActivity.EXTRA_TILE_SLOT, slot))
+                return@during
+            }
+            // Tapped before the tile learned its binding: still unlock first.
+            if (isLock(id) && isLocked) {
+                unlockAndRun { app.appScope.launch { KeepAlive.during(app) { toggle(id, target = null) } } }
+                return@during
+            }
+            // Locks are only ever moved from their live state, never from what a tile last showed;
+            // a valve's tile doesn't show open/closed as on/off.
+            val target = shown?.not()?.takeIf { !isLock(id) && id.substringBefore('.') != "valve" }
+            if (target != null) showGuess(id, target)
+            if (!toggle(id, target) && target != null) showFailure(id, !target)
         }
-        // Tapped before the tile learned its binding: still unlock first.
-        if (isLock(id) && isLocked) {
-            unlockAndRun { app.appScope.launch { toggle(id) } }
-            return@launch
-        }
-        toggle(id)
     }
 
-    private suspend fun toggle(id: String) {
+    /** Switches [id] to [target] (or, with none, away from its live state); true if HA took it. */
+    private suspend fun toggle(id: String, target: Boolean?): Boolean {
         val release = app.ha.hold()
         try {
             val deadline = SystemClock.elapsedRealtime() + ActionTimeoutMs
             repeat(2) { attempt ->
                 val remaining = deadline - SystemClock.elapsedRealtime()
-                if (remaining <= 0 || !app.ha.awaitConnected(remaining)) return
-                val e = app.ha.entities.value[id]?.takeIf { !it.isUnavailable } ?: return
-                val result = if (e.kind == EntityKind.Lock) {
-                    // The last guard: whatever got here, a lock doesn't move while the phone is locked.
-                    if (isLocked) return
-                    // Anything but locked (unlocked, open, jammed) locks; HA has no lock toggle.
-                    val unlock = e.state == "locked"
-                    app.ha.call("lock", if (unlock) "unlock" else "lock", listOf(id), predict = { it.copy(state = if (unlock) "unlocking" else "locking") })
+                if (remaining <= 0) return false
+                val result = if (target != null) {
+                    if (!app.ha.awaitReady(remaining)) return false
+                    switch(id.substringBefore('.'), id, target)
                 } else {
-                    // Explicit turn_on/turn_off so a retry after a mid-call network switch is idempotent.
-                    val turnOn = e.state != "on"
-                    val service = when {
-                        e.domain == "valve" -> "toggle"
-                        turnOn -> "turn_on"
-                        else -> "turn_off"
+                    if (!app.ha.awaitConnected(remaining)) return false
+                    val e = app.ha.entities.value[id]?.takeIf { !it.isUnavailable } ?: return false
+                    if (e.kind == EntityKind.Lock) {
+                        // The last guard: whatever got here, a lock doesn't move while the phone is locked.
+                        if (isLocked) return false
+                        // Anything but locked (unlocked, open, jammed) locks; HA has no lock toggle.
+                        val unlock = e.state == "locked"
+                        app.ha.call("lock", if (unlock) "unlock" else "lock", listOf(id), predict = { it.copy(state = if (unlock) "unlocking" else "locking") })
+                    } else if (e.domain == "valve") {
+                        app.ha.call("valve", "toggle", listOf(id))
+                    } else {
+                        switch(e.domain, id, e.state != "on")
                     }
-                    app.ha.call(e.domain, service, listOf(id), predict = { it.copy(state = if (turnOn) "on" else "off") })
                 }
-                if (result.isSuccess || attempt > 0 || !result.isTransportFailure()) return
+                if (result.isSuccess) return true
+                if (attempt > 0 || !result.isTransportFailure()) return false
             }
+            return false
         } finally {
             release()
         }
+    }
+
+    /** Explicit turn_on/turn_off, so a retry after a mid-call network switch is idempotent. */
+    private suspend fun switch(domain: String, id: String, on: Boolean) =
+        app.ha.call(domain, if (on) "turn_on" else "turn_off", listOf(id), predict = { it.copy(state = if (on) "on" else "off") })
+
+    /**
+     * Flips the tile at once. With the entity known, the call's own prediction follows within a
+     * frame; in a fresh process (no states yet) this is all the tile has until they load.
+     */
+    private fun showGuess(id: String, on: Boolean) {
+        if (id != boundId) return
+        val e = app.ha.entities.value[id]
+        if (e != null) {
+            show(e.copy(state = if (on) "on" else "off"))
+            return
+        }
+        val tile = qsTile ?: return
+        tile.state = if (on) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
+        tile.subtitle = if (on) "On" else "Off"
+        tile.stateDescription = tile.subtitle
+        tile.updateTile()
+    }
+
+    /** Puts the tile back after a call that never reached Home Assistant, saying so. */
+    private fun showFailure(id: String, was: Boolean) {
+        if (id != boundId) return
+        val tile = qsTile ?: return
+        app.ha.entities.value[id]?.let(::show)
+        if (app.ha.entities.value[id] == null) tile.state = if (was) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
+        tile.subtitle = "Couldn't connect"
+        tile.stateDescription = tile.subtitle
+        tile.updateTile()
     }
 
     private fun isLock(id: String) = id.substringBefore('.') == "lock"

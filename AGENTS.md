@@ -51,8 +51,13 @@ adb shell am start -n xyz.draumaz.hearth.debug/xyz.draumaz.hearth.MainActivity
   entity (light, fan, `EntityKind.Toggle`, lock) in `Settings.qsTiles`, chosen from Settings →
   Quick Settings or by tapping an unbound tile (`MainActivity.EXTRA_TILE_SLOT` → `QsTilePicker`,
   Home's favourites first). While visible a tile holds the session and mirrors the entity; a tap
-  toggles through the optimistic `call()` (a lock only after `unlockAndRun`, as its device control
-  requires unlock); a long press arrives as `QS_TILE_PREFERENCES` and opens the entity's controls.
+  flips the tile at once and decides on/off from what the tile showed, so the optimistic `call()`
+  goes out as soon as the session is authenticated and subscribed (`HaRepository.awaitReady`), not
+  after the full state list. A lock waits for its live state and runs only after `unlockAndRun`, as
+  its device control requires unlock. The tap's work runs under `ha/KeepAlive` (an expedited
+  job): SystemUI's binding doesn't lift the process out of cached, so once the shade closes it
+  would be frozen mid-call. A kept session that's gone quiet is pinged when a tile holds it, so a
+  tap doesn't go down a socket that died while the process was frozen. A long press arrives as `QS_TILE_PREFERENCES` and opens the entity's controls.
   Tile icons are the app's own `ImageVector`s, rendered to bitmaps (`TileIcons`).
 - `widgets/HomeWidgets` — home screen widgets, the phone's versions of the watch's two tiles
   (RemoteViews, no Glance). Controls (`ControlsWidget`): the watch's scallops and glyphs (copied
