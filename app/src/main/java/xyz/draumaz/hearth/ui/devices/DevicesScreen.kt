@@ -94,6 +94,13 @@ private enum class TypeGroup(val label: String) {
     }
 }
 
+/**
+ * How headers and tiles move as a section folds or unfolds: one spring for both, so everything
+ * below slides as a piece. A hint of overshoot for the kinetic feel, settling in well under half
+ * a second (the bouncy spring kept wobbling long after the fold, out of step with the headers).
+ */
+private fun SectionMotion() = ExpressiveSprings.defaultSpatial(IntOffset.VisibilityThreshold)
+
 private val SensorDomains = setOf("sensor", "binary_sensor", "weather", "person", "device_tracker", "sun", "alarm_control_panel", "vacuum")
 
 /**
@@ -221,7 +228,7 @@ fun DevicesScreen(
             val collapsed = sectionKey in collapsedSections
             item(key = "section:$room", span = { GridItemSpan(maxLineSpan) }) {
                 val active = roomIds.count { entities[it]?.isActive == true }
-                Row(Modifier.padding(start = 4.dp, top = 6.dp).animateItem(), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.padding(start = 4.dp, top = 6.dp).animateItem(placementSpec = SectionMotion()), verticalAlignment = Alignment.CenterVertically) {
                     Row(Modifier.weight(1f), verticalAlignment = Alignment.Bottom) {
                         Text(room, style = MaterialTheme.typography.titleLargeEmphasized)
                         Spacer(Modifier.size(10.dp))
@@ -233,7 +240,7 @@ fun DevicesScreen(
                         )
                     }
                     // Points down while open, turns to point sideways when folded away.
-                    val turn by animateFloatAsState(if (collapsed) -90f else 0f, ExpressiveSprings.bouncy(), label = "sectionChevron")
+                    val turn by animateFloatAsState(if (collapsed) -90f else 0f, ExpressiveSprings.fastSpatial(), label = "sectionChevron")
                     IconButton(onClick = { haptics.tick(); vm.setSectionCollapsed(sectionKey, !collapsed) }) {
                         Icon(
                             Icons.Rounded.KeyboardArrowDown,
@@ -245,7 +252,7 @@ fun DevicesScreen(
                 }
             }
             if (!collapsed) items(roomIds, key = { "d:$room:$it" }) { id ->
-                Box(Modifier.animateItem(placementSpec = ExpressiveSprings.bouncy(IntOffset.VisibilityThreshold))) {
+                Box(Modifier.animateItem(placementSpec = SectionMotion())) {
                     EntityTile(
                         entityId = id,
                         entity = entities[id],
