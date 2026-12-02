@@ -10,6 +10,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
+import android.os.SystemClock
 import androidx.lifecycle.ProcessLifecycleOwner
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -120,6 +121,8 @@ class HaRepository(
     private var sessionJob: Job? = null
     private var stopJob: Job? = null
     private var probeJob: Job? = null
+    /** When the current connection attempt began (elapsedRealtime). */
+    @Volatile private var attemptStartedAt = 0L
     private var activeNetwork: Network? = null
     private var activeTransports: Int = 0
     @Volatile private var foreground = false
@@ -143,7 +146,7 @@ class HaRepository(
             override fun onStart(owner: LifecycleOwner) {
                 foreground = true
                 stopJob?.cancel()
-                start()
+                resume()
             }
 
             override fun onStop(owner: LifecycleOwner) {
@@ -317,6 +320,25 @@ class HaRepository(
             .first != null
     } == true
 
+    /**
+     * Back on screen: the user is about to act, so whatever state the session is in, get it
+     * live now rather than when a backoff built up in the background runs out. A failed session
+     * starts over (fresh backoff), an attempt begun before the process was frozen is abandoned
+     * (it may be stuck on a dead route), and a kept session that's gone quiet is pinged.
+     */
+    private fun resume() {
+        val s = socket
+        when (val c = _connection.value) {
+            is ConnectionState.Failed -> if (!c.authFailed) restartSession()
+            ConnectionState.Connecting ->
+                if (SystemClock.elapsedRealtime() - attemptStartedAt > StaleAttemptMs) restartSession() else start()
+            else -> {
+                start()
+                if (s != null && !s.isClosed && s.quietMs > QuietProbeMs) probe(s)
+            }
+        }
+    }
+
     fun retryNow() {
         retrySignal.trySend(Unit)
         if (sessionJob?.isActive != true) start()
@@ -359,6 +381,7 @@ class HaRepository(
     private suspend fun runSessions(creds: Credentials) {
         var attempt = 0
         while (currentCoroutineContext().isActive) {
+            attemptStartedAt = SystemClock.elapsedRealtime()
             _connection.value = ConnectionState.Connecting
             val failure: Throwable = try {
                 val session = HaSocket.connect(http, creds.baseUrl, creds.token)
@@ -395,7 +418,9 @@ class HaRepository(
                 s?.close()
             }
             attempt++
-            val waitSec = min(30, 1 shl min(attempt, 5))
+            // On screen, never wait long: someone is looking at it. In the background (a Quick
+            // Settings tile holding it), back off further.
+            val waitSec = min(if (foreground) ForegroundMaxBackoffSec else 30, 1 shl min(attempt, 5))
             _connection.value = ConnectionState.Failed(friendly(failure), authFailed = false, retryInSec = waitSec)
             withTimeoutOrNull(waitSec * 1000L) { retrySignal.receive() }
         }
@@ -711,6 +736,9 @@ class HaRepository(
         const val ProbeTimeoutMs = 3_000L
         /** A kept session silent for longer than this is pinged when something new holds it. */
         const val QuietProbeMs = 5_000L
+        /** A connect running this long when the app comes back began before it was frozen. */
+        const val StaleAttemptMs = 3_000L
+        const val ForegroundMaxBackoffSec = 4
         const val MaxFrameBytes = 8L * 1024 * 1024
         val JpegStart = byteArrayOf(0xFF.toByte(), 0xD8.toByte()).toByteString()
         val JpegEnd = byteArrayOf(0xFF.toByte(), 0xD9.toByte()).toByteString()

@@ -451,11 +451,28 @@ private fun RenameCameraDialog(original: String, current: String?, onRename: (St
  * busy indicator while connecting, a cloud when offline. What the link is doing shows in words
  * for a moment, then folds away, so the chip only speaks up when something's wrong. Tapping it
  * while offline retries.
+ *
+ * Dropping out and coming straight back (switching apps, a network hand-over) is routine, and
+ * the repository reconnects on its own: once connected this run, a blip shows only as the
+ * spinner, no words and no red, unless it hasn't come back within [OfflineGraceMs].
  */
 @Composable
-private fun PlaceChip(location: String, state: ConnectionState, onRetry: () -> Unit) {
+private fun PlaceChip(location: String, actual: ConnectionState, onRetry: () -> Unit) {
+    var everConnected by remember { mutableStateOf(false) }
+    var longOffline by remember { mutableStateOf(false) }
+    val blip = actual is ConnectionState.Connecting || (actual is ConnectionState.Failed && !actual.authFailed)
+    LaunchedEffect(blip) {
+        longOffline = false
+        if (blip) { delay(OfflineGraceMs); longOffline = true }
+    }
+    if (actual == ConnectionState.Connected) everConnected = true
+    val reconnecting = everConnected && blip && !longOffline
+    val state = if (reconnecting) ConnectionState.Connecting else actual
+
     var quiet by remember { mutableStateOf(false) }
-    LaunchedEffect(state) {
+    LaunchedEffect(state, reconnecting) {
+        // A quiet reconnect stays quiet when it lands, too: no "Connected" for a blip.
+        if (reconnecting || (state == ConnectionState.Connected && quiet)) { quiet = true; return@LaunchedEffect }
         quiet = false
         if (state == ConnectionState.Connected) { delay(1800); quiet = true }
     }
@@ -524,6 +541,8 @@ private fun ChipBody(content: @Composable androidx.compose.foundation.layout.Row
 }
 
 private val ChipHeight = 36.dp
+/** How long a dropped connection may take to come back before the chip calls it offline. */
+private const val OfflineGraceMs = 12_000L
 private val ChipIconSize = 18.dp
 
 private val ChipRowHeight = 40.dp
