@@ -114,9 +114,6 @@ import xyz.draumaz.hearth.ui.components.GlassBottomSheet
 import xyz.draumaz.hearth.ui.components.formatNumber
 import xyz.draumaz.hearth.ui.components.icon
 import xyz.draumaz.hearth.ui.components.lockSwing
-import xyz.draumaz.hearth.ui.components.DoorIcon
-import xyz.draumaz.hearth.ui.components.isDoorLock
-import xyz.draumaz.hearth.ui.components.rememberDoorSwing
 import xyz.draumaz.hearth.ui.components.morphBackground
 import xyz.draumaz.hearth.ui.components.pressScale
 import xyz.draumaz.hearth.ui.components.pretty
@@ -276,15 +273,12 @@ private fun SheetHeader(entity: EntityState, subtitle: String, pinned: Boolean, 
     val scope = rememberCoroutineScope()
     val bulb by animateFloatAsState(level, ExpressiveSprings.fastEffects(), label = "hdrBulb")
     val swing = rememberLockSwing(entity)
-    val (door, bolt) = rememberDoorSwing(entity)
 
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(56.dp).morphBackground({ badge }, { shapes }, { morph }, { spin }), contentAlignment = Alignment.Center) {
             when (entity.kind) {
                 EntityKind.Light -> BulbIcon(entity.icon(), level = { bulb }, ink = onBadge, modifier = Modifier.size(28.dp))
-                else -> if (entity.isDoorLock) {
-                    DoorIcon(open = { door.value }, bolt = { bolt.value }, ink = onBadge, glow = onBadge.copy(alpha = 0.25f), modifier = Modifier.size(34.dp))
-                } else Icon(entity.icon(), null, tint = onBadge, modifier = Modifier.size(28.dp).lockSwing(swing))
+                else -> Icon(entity.icon(), null, tint = onBadge, modifier = Modifier.size(28.dp).lockSwing(swing))
             }
         }
         Spacer(Modifier.width(16.dp))
@@ -512,10 +506,12 @@ private fun LockControls(e: EntityState, vm: HearthViewModel) {
     val interaction = remember { MutableInteractionSource() }
     val busy = e.state == "locking" || e.state == "unlocking"
     val swing = rememberLockSwing(e)
-    val (door, bolt) = rememberDoorSwing(e)
+    // The sheet's only control, so it can be big; the icon keeps well inside the scallop's
+    // inner circle, clear of the lobes' valleys.
+    val button = if (LocalCompactControls.current) 168.dp else 220.dp
     Box(
         Modifier
-            .size(if (LocalCompactControls.current) 128.dp else 180.dp)
+            .size(button)
             .pressScale(interaction, 0.9f)
             .clickable(interaction, indication = null, role = Role.Button, enabled = !busy) {
                 haptics.toggle(!locked)
@@ -524,10 +520,8 @@ private fun LockControls(e: EntityState, vm: HearthViewModel) {
             .morphBackground({ container }, { shapes }, { morph }, { turn }),
         contentAlignment = Alignment.Center,
     ) {
-        if (e.isDoorLock) {
-            DoorIcon(open = { door.value }, bolt = { bolt.value }, ink = content, glow = content.copy(alpha = 0.22f), modifier = Modifier.size(96.dp))
-        } else AnimatedContent(e.icon(), transitionSpec = { (scaleIn(ExpressiveSprings.fastSpatial(), 0.5f) + fadeIn()) togetherWith (scaleOut(ExpressiveSprings.fastSpatial(), 0.5f) + fadeOut()) }, label = "lockIcon") {
-            Icon(it, null, tint = content, modifier = Modifier.size(72.dp).lockSwing(swing))
+        AnimatedContent(e.icon(), transitionSpec = { (scaleIn(ExpressiveSprings.fastSpatial(), 0.5f) + fadeIn()) togetherWith (scaleOut(ExpressiveSprings.fastSpatial(), 0.5f) + fadeOut()) }, label = "lockIcon") {
+            Icon(it, null, tint = content, modifier = Modifier.size(button * 0.42f).lockSwing(swing))
         }
     }
     Spacer(Modifier.height(16.dp))
