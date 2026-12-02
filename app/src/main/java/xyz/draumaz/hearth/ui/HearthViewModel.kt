@@ -49,12 +49,18 @@ class HearthViewModel(private val app: HearthApp) : ViewModel() {
     val loaded = ha.loaded
     val settings: StateFlow<Settings?> = store.settings.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
-    /** An entity something outside the app (a device control) asked to open. */
+    /** An entity something outside the app (a device control or Quick Settings tile) asked to open. */
     private val _openRequest = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
     val openRequest: StateFlow<String?> = _openRequest
 
     fun requestOpen(entityId: String) { _openRequest.value = entityId }
     fun consumeOpenRequest() { _openRequest.value = null }
+
+    /** Quick Settings asked to show Home behind an incoming modal (e.g. an unbound tile's picker). */
+    private val _homeRequest = kotlinx.coroutines.flow.MutableStateFlow(false)
+    val homeRequest: StateFlow<Boolean> = _homeRequest
+
+    fun consumeHomeRequest() { _homeRequest.value = false }
 
     /** A Quick Settings tile slot whose entity picker should show. */
     private val _tilePick = kotlinx.coroutines.flow.MutableStateFlow<Int?>(null)
@@ -66,7 +72,12 @@ class HearthViewModel(private val app: HearthApp) : ViewModel() {
     fun openTile(slot: Int) = viewModelScope.launch {
         if (slot !in 1..EntityTileService.SlotCount) return@launch
         val id = store.settings.first().qsTiles[slot]
-        if (id == null) _tilePick.value = slot else requestOpen(id)
+        if (id == null) {
+            _homeRequest.value = true
+            _tilePick.value = slot
+        } else {
+            requestOpen(id)
+        }
     }
 
     fun setQsTile(slot: Int, id: String?) = viewModelScope.launch {

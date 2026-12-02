@@ -153,12 +153,27 @@ private fun MainShell(vm: HearthViewModel, panel: Boolean) {
         }
     }
 
-    // Opened from a device control: cameras go full screen, everything else to its controls.
+    // Opened from Quick Settings (a tile or device control): always show Home behind the modal.
     val openRequest by vm.openRequest.collectAsStateWithLifecycle()
     LaunchedEffect(openRequest) {
         val id = openRequest ?: return@LaunchedEffect
-        if (id.startsWith("camera.")) camera = id else sheetFor = id
+        tab = Tab.Home
+        if (id.startsWith("camera.")) {
+            sheetFor = null
+            camera = id
+        } else {
+            camera = null
+            sheetFor = id
+        }
         vm.consumeOpenRequest()
+    }
+    val homeRequest by vm.homeRequest.collectAsStateWithLifecycle()
+    LaunchedEffect(homeRequest) {
+        if (!homeRequest) return@LaunchedEffect
+        tab = Tab.Home
+        camera = null
+        sheetFor = null
+        vm.consumeHomeRequest()
     }
 
     // Wide windows and unfolded foldables: the list in one pane, and the cameras or the open
