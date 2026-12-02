@@ -274,6 +274,8 @@ class HearthViewModel(private val app: HearthApp) : ViewModel() {
     fun setCameraName(id: String, name: String?) = viewModelScope.launch { store.setCameraName(id, name) }
     fun setWatchEntities(ids: List<String>?) = viewModelScope.launch { store.setWatchEntities(ids) }
     fun setWatchCamera(id: String?) = viewModelScope.launch { store.setWatchCamera(id) }
+    fun setWidgetEntities(ids: List<String>?) = viewModelScope.launch { store.setWidgetEntities(ids) }
+    fun setWidgetCamera(id: String?) = viewModelScope.launch { store.setWidgetCamera(id) }
     fun setWatchCameraRefresh(sec: Int) = viewModelScope.launch { store.setWatchCameraRefresh(sec) }
     fun setWatchCameraQuality(preset: String) = viewModelScope.launch { store.setWatchCameraQuality(preset) }
     fun setCameraRefresh(sec: Int) = viewModelScope.launch { store.setCameraRefresh(sec) }

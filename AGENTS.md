@@ -54,6 +54,16 @@ adb shell am start -n xyz.draumaz.hearth.debug/xyz.draumaz.hearth.MainActivity
   toggles through the optimistic `call()` (a lock only after `unlockAndRun`, as its device control
   requires unlock); a long press arrives as `QS_TILE_PREFERENCES` and opens the entity's controls.
   Tile icons are the app's own `ImageVector`s, rendered to bitmaps (`TileIcons`).
+- `widgets/HomeWidgets` — home screen widgets, the phone's versions of the watch's two tiles
+  (RemoteViews, no Glance). Controls (`ControlsWidget`): the watch's scallops and glyphs (copied
+  into `res/drawable` as `widget_scallop_*` / `ic_ha_*`; glyphs are fractional `inset`s so both
+  ImageViews `fitCenter` to one square), laid out by `widgetGrid` for whatever shape the widget
+  is; a tap runs `ha/quickAction` (shared with `WatchBridge`), shown at once via a pending guess.
+  Redrawn live whenever the session is open; last states cached so a cold process doesn't blank
+  them. Camera (`CameraWidget`): an HTTP still (no session needed) stored in `filesDir`, name
+  badge, Live (`EXTRA_ENTITY` → full-screen camera) and Refresh. Colours are resolved for both
+  themes and applied with `setColorInt` (12+), so dark mode needs no redraw. Picks live in
+  `Settings.widgetEntities` / `widgetCamera`, defaulting like the watch's.
 - `ha/Ptz` — camera pan/tilt/zoom, which HA has no service for: direction-named buttons on the
   camera's device first, then `onvif.ptz` / `tapo_control.ptz` by the camera's platform (from the
   entity registry). Shown as the glass dial (`ui/home/PtzPad`) in the full-screen camera.

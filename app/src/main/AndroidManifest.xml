@@ -77,6 +77,30 @@
                 android:value="${applicationId}/xyz.draumaz.hearth.PanelActivity" />
         </service>
 
+        <!-- Home screen widgets, after the watch's tiles: scallop controls and a camera still. -->
+        <receiver
+            android:name=".widgets.ControlsWidget"
+            android:exported="false"
+            android:label="@string/widget_controls_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_controls_info" />
+        </receiver>
+        <receiver
+            android:name=".widgets.CameraWidget"
+            android:exported="false"
+            android:label="@string/widget_camera_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_camera_info" />
+        </receiver>
+
         <!-- Quick Settings tiles, each switching one entity the user binds it to (a fixed set,
              since Android only offers tiles the manifest declares). -->
         <service

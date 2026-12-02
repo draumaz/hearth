@@ -145,7 +145,8 @@ private fun WatchButtonsCard(vm: HearthViewModel, s: Settings, entities: Map<Str
         }
     }
     if (picking) {
-        WatchEntityPicker(
+        EntityOrderPicker(
+            title = "Watch buttons",
             entities = entities.values.filter { watchable(it.entityId) && it.entityId !in hidden },
             selected = ids,
             onChange = { vm.setWatchEntities(it) },
@@ -154,9 +155,12 @@ private fun WatchButtonsCard(vm: HearthViewModel, s: Settings, entities: Map<Str
     }
 }
 
-/** Ticking entities on adds them to the end; the tile keeps them in the order they were picked. */
+/**
+ * Up to [WatchTileMax] entities, in order: ticking one on adds it to the end, and the watch's
+ * tile (or the home screen widget) keeps them in the order they were picked.
+ */
 @Composable
-private fun WatchEntityPicker(entities: List<EntityState>, selected: List<String>, onChange: (List<String>) -> Unit, onDismiss: () -> Unit) {
+internal fun EntityOrderPicker(title: String, entities: List<EntityState>, selected: List<String>, onChange: (List<String>) -> Unit, onDismiss: () -> Unit) {
     val haptics = rememberHaptics()
     var query by remember { mutableStateOf("") }
     var picked by remember { mutableStateOf(selected) }
@@ -167,7 +171,7 @@ private fun WatchEntityPicker(entities: List<EntityState>, selected: List<String
     }
     GlassBottomSheet(onDismissRequest = { onChange(picked); onDismiss() }) {
         Column(Modifier.fillMaxSize().padding(horizontal = 16.dp).navigationBarsPadding()) {
-            Text("Watch buttons · ${picked.size}/$WatchTileMax", style = MaterialTheme.typography.titleLargeEmphasized, modifier = Modifier.padding(horizontal = 8.dp))
+            Text("$title · ${picked.size}/$WatchTileMax", style = MaterialTheme.typography.titleLargeEmphasized, modifier = Modifier.padding(horizontal = 8.dp))
             OutlinedTextField(
                 value = query,
                 onValueChange = { query = it },

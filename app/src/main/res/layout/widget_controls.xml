@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The controls widget: rows of scallop buttons (widget_controls_row / _button), added in code
+     to fit the widget's shape, or a message when there's nothing to show. The root's id lets
+     12+ launchers round its corners to match the system's. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@android:id/background"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_background_dyn"
+    android:padding="8dp">
+
+    <LinearLayout
+        android:id="@+id/widget_grid"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical" />
+
+    <TextView
+        android:id="@+id/widget_message"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:gravity="center"
+        android:padding="8dp"
+        android:textColor="@color/widget_dyn_on_surface_variant"
+        android:textSize="13sp"
+        android:visibility="gone" />
+</FrameLayout>

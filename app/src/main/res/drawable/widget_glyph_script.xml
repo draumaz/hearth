@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The watch's glyph inset to its share of a scallop (36dp in 96dp there), as a fraction, so
+     it scales with the scallop when the widget's ImageViews fit both to the same box. -->
+<inset xmlns:android="http://schemas.android.com/apk/res/android"
+    android:drawable="@drawable/ic_ha_script"
+    android:inset="31%" />

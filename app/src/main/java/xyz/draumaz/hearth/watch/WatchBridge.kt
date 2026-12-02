@@ -16,16 +16,15 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withTimeoutOrNull
 import xyz.draumaz.hearth.HearthApp
 import xyz.draumaz.hearth.ha.ConnectionState
+import xyz.draumaz.hearth.ha.quickAction
 import xyz.draumaz.hearth.shared.CameraFrameMeta
 import xyz.draumaz.hearth.shared.CameraFrameRequest
 import xyz.draumaz.hearth.shared.DataLayerPaths
 import xyz.draumaz.hearth.shared.EntityActionRequest
 import xyz.draumaz.hearth.shared.EntityStatesSnapshot
 import xyz.draumaz.hearth.shared.HaEntityState
-import xyz.draumaz.hearth.shared.HaServiceMapper
 import xyz.draumaz.hearth.shared.WatchConfig
 import xyz.draumaz.hearth.shared.WatchJson
 
@@ -129,9 +128,7 @@ class WatchBridge(private val app: HearthApp) {
                 }
             }
         }
-        return withTimeoutOrNull(ConnectTimeoutMs) {
-            ha.connection.first { it is ConnectionState.Connected || (it is ConnectionState.Failed && it.authFailed) }
-        } is ConnectionState.Connected
+        return ha.awaitConnected(ConnectTimeoutMs)
     }
 
     private fun notReady(): String = when {
@@ -160,22 +157,7 @@ class WatchBridge(private val app: HearthApp) {
             pushStates(error = notReady())
             return
         }
-        // Resolve against the phone's live state rather than the watch's (possibly stale) copy.
-        val live = ha.entities.value[request.entityId]
-        val call = HaServiceMapper.resolveAction(request.copy(currentState = live?.state ?: request.currentState))
-        val predicted = when (call.service) {
-            "turn_on" -> "on"
-            "turn_off" -> "off"
-            "lock" -> "locking"
-            "unlock" -> "unlocking"
-            "open_cover" -> "opening"
-            "close_cover" -> "closing"
-            else -> null
-        }
-        val result = ha.call(
-            call.domain, call.service, listOf(request.entityId),
-            predict = predicted?.takeIf { live?.domain != "button" }?.let { s -> { e -> e.copy(state = s) } },
-        )
+        val result = ha.quickAction(request.entityId, request.currentState)
         // Success shows up through the live window; a failure is reported with the real states.
         result.exceptionOrNull()?.let { pushStates(error = it.message ?: "Home Assistant refused that") }
     }

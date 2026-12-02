@@ -33,6 +33,10 @@ data class Settings(
     val watchCameraQuality: String = "BALANCED",
     /** Quick Settings tile slot (1-based) → the entity it switches. Unlisted slots are unset. */
     val qsTiles: Map<Int, String> = emptyMap(),
+    /** The home screen controls widget, in order (at most 6). Null: the first controllable favourites. */
+    val widgetEntities: List<String>? = null,
+    /** The home screen camera widget. Null: the first camera on Home. */
+    val widgetCamera: String? = null,
 )
 
 private val Context.dataStore by preferencesDataStore("hearth_settings")
@@ -59,6 +63,8 @@ class SettingsStore(context: Context) {
                 line.split(TAB, limit = 2).takeIf { it.size == 2 && it[1].isNotBlank() }
                     ?.let { (slot, id) -> slot.toIntOrNull()?.let { it to id } }
             }.toMap(),
+            widgetEntities = p[WIDGET_ENTITIES]?.split(SEP)?.filter { it.isNotBlank() },
+            widgetCamera = p[WIDGET_CAMERA],
         )
     }.distinctUntilChanged()
 
@@ -89,6 +95,12 @@ class SettingsStore(context: Context) {
         if (id != null) lines += "$slot$TAB$id"
         if (lines.isEmpty()) p.remove(QS_TILES) else p[QS_TILES] = lines.joinToString(SEP)
     }
+    suspend fun setWidgetEntities(ids: List<String>?) = store.edit {
+        if (ids == null) it.remove(WIDGET_ENTITIES) else it[WIDGET_ENTITIES] = ids.joinToString(SEP)
+    }
+    suspend fun setWidgetCamera(id: String?) = store.edit {
+        if (id == null) it.remove(WIDGET_CAMERA) else it[WIDGET_CAMERA] = id
+    }
     suspend fun setWatchCameraRefresh(sec: Int) = store.edit { it[WATCH_REFRESH] = sec }
     suspend fun setWatchCameraQuality(preset: String) = store.edit { it[WATCH_QUALITY] = preset }
     suspend fun setCameraRefresh(sec: Int) = store.edit { it[CAMERA_REFRESH] = sec }
@@ -112,5 +124,7 @@ class SettingsStore(context: Context) {
         val WATCH_REFRESH = intPreferencesKey("watch_camera_refresh_sec")
         val WATCH_QUALITY = stringPreferencesKey("watch_camera_quality")
         val QS_TILES = stringPreferencesKey("qs_tiles")
+        val WIDGET_ENTITIES = stringPreferencesKey("widget_entities")
+        val WIDGET_CAMERA = stringPreferencesKey("widget_camera")
     }
 }

@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Home screen widgets. The widget_* colours are Hearth's own warm palette; widget_dyn_* are
+     the wallpaper's (values-v31), falling back to Hearth's below 12. The launcher resolves both
+     itself, so a widget follows dark mode and wallpaper changes without being redrawn. -->
+<resources>
+    <color name="widget_surface">#FFFFF1EB</color>
+    <color name="widget_primary">#FF9A4521</color>
+    <color name="widget_on_primary">#FFFFFFFF</color>
+    <color name="widget_outline">#FF85736C</color>
+    <color name="widget_on_surface">#FF231A16</color>
+    <color name="widget_on_surface_variant">#FF53433D</color>
+
+    <color name="widget_dyn_surface">@color/widget_surface</color>
+    <color name="widget_dyn_primary">@color/widget_primary</color>
+    <color name="widget_dyn_on_primary">@color/widget_on_primary</color>
+    <color name="widget_dyn_outline">@color/widget_outline</color>
+    <color name="widget_dyn_on_surface">@color/widget_on_surface</color>
+    <color name="widget_dyn_on_surface_variant">@color/widget_on_surface_variant</color>
+
+    <!-- Over a camera picture, whatever the theme: the watch tile's scrims. -->
+    <color name="widget_scrim">#AA000000</color>
+    <color name="widget_scrim_pill">#CC263238</color>
+    <color name="widget_on_scrim">#FFFFFFFF</color>
+    <color name="widget_on_scrim_muted">#FFE0E0E0</color>
+    <color name="widget_on_scrim_error">#FFFF8A80</color>
+
+    <dimen name="widget_radius">24dp</dimen>
+
+    <string name="widget_controls_label">Hearth controls</string>
+    <string name="widget_controls_desc">Your Home Assistant switches and buttons, one tap each</string>
+    <string name="widget_camera_label">Hearth camera</string>
+    <string name="widget_live">Live</string>
+    <string name="widget_refresh">Refresh</string>
+    <string name="widget_camera_desc">A still from a Home Assistant camera; tap for live</string>
+</resources>
