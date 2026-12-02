@@ -131,8 +131,8 @@ import xyz.draumaz.hearth.ui.theme.HearthTheme
  */
 internal val LocalCompactControls = staticCompositionLocalOf { false }
 
-/** About what the tallest full-size controls (a big toggle's, or a light's with warmth) need below the handle. */
-private val FullControlsHeight = 440.dp
+/** About what the tallest full-size controls (a tall light slider + toggle) need below the handle. */
+private val FullControlsHeight = 500.dp
 
 /**
  * A device's controls for [entityId] in a bottom sheet, following its live state while open.
@@ -306,18 +306,8 @@ private fun SheetHeader(entity: EntityState, subtitle: String, pinned: Boolean, 
     }
 }
 
-/** Between the big readout and its slider, and the slider and the buttons under it. */
-@Composable private fun sliderGapAbove() = if (LocalCompactControls.current) 12.dp else 28.dp
-@Composable private fun sliderGapBelow() = if (LocalCompactControls.current) 16.dp else 32.dp
-
-@Composable
-private fun BigPercent(value: Float, on: Boolean) {
-    RollingNumber(
-        if (on) "${(value * 100).roundToInt()}%" else "Off",
-        style = if (LocalCompactControls.current) MaterialTheme.typography.displaySmallEmphasized else MaterialTheme.typography.displayLargeEmphasized,
-        color = MaterialTheme.colorScheme.onSurface,
-    )
-}
+/** Between the slider and the toggle/buttons under it. */
+@Composable private fun sliderGapBelow() = if (LocalCompactControls.current) 18.dp else 24.dp
 
 @Composable
 private fun LightControls(e: EntityState, vm: HearthViewModel, onLive: (Float?) -> Unit) {
@@ -326,19 +316,14 @@ private fun LightControls(e: EntityState, vm: HearthViewModel, onLive: (Float?) 
         return
     }
     val on = e.state == "on"
-    var live by remember { mutableStateOf<Float?>(null) }
     // As on the tile: a guessed "on" without a level yet doesn't flash 100%.
     val brightness = if (on) e.brightness ?: (if (e.optimistic) 0f else 1f) else 0f
-    val shownValue = live ?: brightness
     val fill = e.rgb?.let { Color(0xFF000000 or it.toLong()) } ?: MaterialTheme.colorScheme.primary
 
-    BigPercent(shownValue, shownValue > 0.004f)
-    Spacer(Modifier.height(sliderGapAbove()))
     PillSlider(
         value = brightness,
         onValueChange = { v, final ->
-            live = if (final) null else v
-            onLive(live)
+            onLive(if (final) null else v)
             vm.setBrightness(e, v, final)
         },
         fill = fill,
@@ -462,13 +447,10 @@ private fun FanControls(e: EntityState, vm: HearthViewModel) {
         BigToggle(on, { vm.setOn(e, it) }, e.icon())
         return
     }
-    var live by remember { mutableStateOf<Float?>(null) }
     val pct = if (on) e.percentage ?: 1f else 0f
-    BigPercent(live ?: pct, (live ?: pct) > 0.004f)
-    Spacer(Modifier.height(sliderGapAbove()))
     PillSlider(
         value = pct,
-        onValueChange = { v, final -> live = if (final) null else v; vm.setFanSpeed(e, v, final) },
+        onValueChange = { v, final -> vm.setFanSpeed(e, v, final) },
         fill = MaterialTheme.colorScheme.primary,
         track = MaterialTheme.colorScheme.surfaceContainerHighest,
         icon = e.icon(),
@@ -483,17 +465,10 @@ private fun FanControls(e: EntityState, vm: HearthViewModel) {
 private fun CoverControls(e: EntityState, vm: HearthViewModel) {
     val haptics = rememberHaptics()
     if (e.supportsPosition) {
-        var live by remember { mutableStateOf<Float?>(null) }
         val pos = e.position ?: if (e.state == "open") 1f else 0f
-        RollingNumber(
-            when (val v = ((live ?: pos) * 100).roundToInt()) { 0 -> "Closed"; 100 -> "Open"; else -> "$v%" },
-            style = MaterialTheme.typography.displayLargeEmphasized,
-            color = MaterialTheme.colorScheme.onSurface,
-        )
-        Spacer(Modifier.height(sliderGapAbove()))
         PillSlider(
             value = pos,
-            onValueChange = { v, final -> live = if (final) null else v; if (final) vm.setCoverPosition(e, v, true) },
+            onValueChange = { v, final -> if (final) vm.setCoverPosition(e, v, true) },
             fill = MaterialTheme.colorScheme.primary,
             track = MaterialTheme.colorScheme.surfaceContainerHighest,
             icon = e.icon(),
