@@ -64,6 +64,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import xyz.draumaz.hearth.ui.theme.HearthTheme
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -77,6 +82,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.CancellationException
+import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import xyz.draumaz.hearth.ha.EntityState
@@ -128,12 +134,39 @@ fun CameraHero(
         var last = pager.currentPage
         androidx.compose.runtime.snapshotFlow { pager.currentPage }.collect { if (it != last) { last = it; haptics.tick() } }
     }
+    // Each card's latest picture, measured; the one in front lights the glow behind the pager.
+    val tones = remember { androidx.compose.runtime.mutableStateMapOf<String, FrameTone>() }
+    val front = cameras.getOrNull(pager.currentPage)?.entityId
+    val tone = front?.takeIf { it != expandedId }?.let { tones[it] }
+    val dark = HearthTheme.dark
+    // Eased, so a brighter or differently coloured picture (or the next camera) glides in.
+    val glowColor by androidx.compose.animation.animateColorAsState(tone?.color ?: Color.Black, tween(900), label = "camGlowColor")
+    val glowStrength by androidx.compose.animation.core.animateFloatAsState(tone?.strength ?: 0f, tween(900), label = "camGlowStrength")
+    val glowPaint = remember { android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG) }
+    val side = if (fill) 0.dp else 20.dp
     Column(modifier) {
         HorizontalPager(
             state = pager,
             // Filling a pane, the card is the pane: no peek at the neighbours on either side.
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = if (fill) 0.dp else 20.dp),
-            modifier = if (fill) Modifier.weight(1f) else Modifier,
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = side),
+            modifier = (if (fill) Modifier.weight(1f) else Modifier)
+                // The card's glow, like a lit light's tile: its picture's colour, as strong as
+                // the picture is bright. Drawn here, outside the pager's clip, behind the card.
+                .drawBehind {
+                    val a = glowStrength * (if (dark) 0.55f else 0.4f) * xyz.draumaz.hearth.ui.components.GlowScale
+                    if (a < 0.005f) return@drawBehind
+                    val blur = 30.dp.toPx()
+                    if (glowPaint.maskFilter == null) {
+                        glowPaint.maskFilter = android.graphics.BlurMaskFilter(blur, android.graphics.BlurMaskFilter.Blur.NORMAL)
+                    }
+                    glowPaint.color = glowColor.copy(alpha = a).toArgb()
+                    val inset = side.toPx() + 8.dp.toPx()
+                    val r = 32.dp.toPx()
+                    drawContext.canvas.nativeCanvas.drawRoundRect(
+                        inset, 8.dp.toPx() + 4.dp.toPx(), size.width - inset, size.height - 8.dp.toPx() + 4.dp.toPx(),
+                        r, r, glowPaint,
+                    )
+                },
             pageSpacing = 12.dp,
             key = { cameras[it].entityId },
         ) { page ->
@@ -151,6 +184,7 @@ fun CameraHero(
                 CameraPage(
                     camera = camera,
                     vm = vm,
+                    onTone = { tones[camera.entityId] = it },
                     visible = expandedId != camera.entityId,
                     live = pager.currentPage == page && expandedId == null,
                     refreshSec = refreshSec,
@@ -183,6 +217,7 @@ fun CameraHero(
 private fun CameraPage(
     camera: EntityState,
     vm: HearthViewModel,
+    onTone: (FrameTone) -> Unit,
     visible: Boolean,
     live: Boolean,
     refreshSec: Int,
@@ -194,7 +229,7 @@ private fun CameraPage(
         enter = fadeIn(ExpressiveSprings.defaultEffects()),
         exit = fadeOut(ExpressiveSprings.fastEffects()),
     ) {
-        CameraCard(camera, vm, live, refreshSec, onClick, onLongPress, Modifier.sharedCamera(camera.entityId, this))
+        CameraCard(camera, vm, live, refreshSec, onClick, onLongPress, Modifier.sharedCamera(camera.entityId, this), onTone)
     }
 }
 
@@ -220,9 +255,15 @@ private fun CameraCard(
     onClick: () -> Unit,
     onLongPress: () -> Unit,
     modifier: Modifier = Modifier,
+    onTone: (FrameTone) -> Unit = {},
 ) {
     val resumed = rememberResumed()
     var frame by remember(camera.entityId) { mutableStateOf<ImageBitmap?>(null) }
+    // Measure each new picture off the main thread, for the glow behind the card.
+    LaunchedEffect(frame) {
+        val f = frame ?: return@LaunchedEffect
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { toneOf(f) }?.let(onTone)
+    }
     var failed by remember(camera.entityId) { mutableStateOf(false) }
     // Counts fresh frames, so the live dot can blink as each one lands.
     var frames by remember(camera.entityId) { mutableIntStateOf(0) }
@@ -290,24 +331,33 @@ private fun LivePill(live: Boolean, frames: Int, modifier: Modifier = Modifier) 
     val blink = remember { Animatable(1f) }
     LaunchedEffect(frames) {
         if (frames <= 1) return@LaunchedEffect // the first frame is news enough
-        blink.snapTo(0.15f)
-        blink.animateTo(1f, tween(420))
+        // Eases out (no snap to dark, which read as a glitch) and springs back, overshooting a
+        // touch so the dot pops a little as it relights; a new frame mid-blink picks up from
+        // wherever the dot is.
+        blink.animateTo(0.2f, tween(170, easing = androidx.compose.animation.core.FastOutLinearInEasing))
+        blink.animateTo(1f, spring(dampingRatio = 0.5f, stiffness = 320f))
     }
+    val labelStyle = MaterialTheme.typography.labelSmall
+    // Half the capitals' height (about 0.72 em in most sans faces): the dot centres on the
+    // letters themselves, not on their line box, whose room for descenders "LIVE" never uses.
+    val capHalf = with(LocalDensity.current) { (labelStyle.fontSize.toPx() * 0.36f).roundToInt() }
     Surface(modifier, shape = CircleShape, color = Color.Black.copy(alpha = 0.45f)) {
-        Row(Modifier.padding(horizontal = 10.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.padding(horizontal = 10.dp, vertical = 5.dp)) {
             Box(
                 Modifier
+                    .alignBy { it.measuredHeight / 2 + capHalf }
                     .size(8.dp)
                     .graphicsLayer {
-                        alpha = if (live) blink.value else 0.6f
-                        // A little swell as it relights, like an LED catching.
-                        val s = if (live) 1f + 0.25f * (1f - blink.value) * blink.value * 4f else 1f
+                        alpha = if (live) blink.value.coerceIn(0f, 1f) else 0.6f
+                        // Shrinks a little as it dims; the spring's overshoot swells it past full
+                        // size as it relights, like an LED catching.
+                        val s = if (live) 0.7f + 0.3f * blink.value else 1f
                         scaleX = s; scaleY = s
                     }
                     .background(if (live) Color(0xFFFF4D4D) else Color.White, CircleShape)
             )
             Spacer(Modifier.width(6.dp))
-            Text(if (live) "LIVE" else "PAUSED", style = MaterialTheme.typography.labelSmall, color = Color.White)
+            Text(if (live) "LIVE" else "PAUSED", style = labelStyle, color = Color.White, modifier = Modifier.alignByBaseline())
         }
     }
 }
@@ -526,4 +576,38 @@ fun CameraFullscreen(
             }
         }
     }
+}
+
+/** A picture's glow: its average colour at full brightness, and how strongly to glow (0–1). */
+@androidx.compose.runtime.Immutable
+class FrameTone(val color: Color, val strength: Float)
+
+/**
+ * Averages [frame] over a tiny copy (a few hundred pixels is plenty for a mean, and cheap). The
+ * colour is lifted to full brightness so its hue shows in the glow; the strength follows the
+ * picture's luminance, so a sunlit room glows and a camera in the dark barely does.
+ */
+private fun toneOf(frame: ImageBitmap): FrameTone? {
+    var b = frame.asAndroidBitmap()
+    if (b.config == android.graphics.Bitmap.Config.HARDWARE) b = b.copy(android.graphics.Bitmap.Config.ARGB_8888, false) ?: return null
+    val w = 24
+    val h = (24f * b.height / b.width.coerceAtLeast(1)).toInt().coerceIn(1, 48)
+    val small = android.graphics.Bitmap.createScaledBitmap(b, w, h, true)
+    val px = IntArray(w * h)
+    small.getPixels(px, 0, w, 0, 0, w, h)
+    if (small !== b) small.recycle()
+    var r = 0.0; var g = 0.0; var bl = 0.0
+    for (p in px) { r += (p shr 16 and 0xFF); g += (p shr 8 and 0xFF); bl += (p and 0xFF) }
+    val n = px.size * 255.0
+    val mr = (r / n).toFloat(); val mg = (g / n).toFloat(); val mb = (bl / n).toFloat()
+    val luminance = 0.2126f * mr + 0.7152f * mg + 0.0722f * mb
+    val top = maxOf(mr, mg, mb).coerceAtLeast(0.001f)
+    // A mostly grey picture's lifted colour is near white: soften it toward the warm glow of a
+    // lit room rather than a cold flash.
+    val color = Color(mr / top, mg / top, mb / top)
+    return FrameTone(
+        androidx.compose.ui.graphics.lerp(color, Color(0xFFFFE2C4), 0.25f),
+        // Most pictures average 0.15–0.6: map that to a faint-to-full glow.
+        ((luminance - 0.08f) / 0.5f).coerceIn(0f, 1f),
+    )
 }

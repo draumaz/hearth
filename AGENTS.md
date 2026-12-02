@@ -28,7 +28,8 @@ adb shell am start -n xyz.draumaz.hearth.debug/xyz.draumaz.hearth.MainActivity
 - `ha/HaSocket` — one authenticated WebSocket session (auth → `supported_features` coalescing →
   id-matched commands, events channel). Single-use; `HaRepository` opens a new one per connect.
 - `ha/HaRepository` — the session's lifecycle (open while the process is started, closed 15 s
-  after it stops, backoff reconnect, instant retry on network return); mirrors all states into a
+  after it stops, backoff reconnect, instant retry on network return or on coming back on screen,
+  where backoff never waits past 4 s); mirrors all states into a
   HashMap on a single-threaded dispatcher and publishes snapshots at most every 48 ms.
   `call(..., predict)` shows an optimistic state immediately and rolls it back on failure or if
   HA never confirms within 6 s. Cameras: `camera_proxy` stills (server-scaled) and
@@ -85,11 +86,13 @@ adb shell am start -n xyz.draumaz.hearth.debug/xyz.draumaz.hearth.MainActivity
   brightness.
 - Home's backdrop (`HomeBackdrop`) is a faint dot grid that drifts with scroll only; it never
   animates by itself. Devices sections fold (`Settings.collapsedSections`, per Types/Rooms view).
-- Door locks (a lock whose name or id says "door": HA gives locks no device class) show
-  `DoorIcon` in their controls: the bolt and the swing play in a real lock's order.
 - The full-screen camera takes predictive back (`PredictiveBackHandler`) on the same
   layout-based shrink as its swipe-down, so committing morphs into the card from mid-gesture.
   Home's camera card swaps frames without a crossfade; the LIVE dot blinks per frame instead.
+  Each frame's average colour and luminance (`toneOf`) light a glow behind the pager, eased
+  between frames. Every glow is scaled by one `GlowScale`, so tile and camera stay in proportion.
+- Home's place chip stays quiet through a reconnect after a drop (spinner only) and calls it
+  offline only after 12 s; Settings still shows the real state.
 - `ui/HearthRoot` — connect screen vs. shell; tabs in an `AnimatedContent`, the nav pill, the
   control sheet, and the full-screen camera (shared bounds from the hero card).
 - Large screens (`ui/components/Panes.kt`, from Sustenance): `rememberPaneSplit()` splits a
@@ -137,7 +140,9 @@ adb shell am start -n xyz.draumaz.hearth.debug/xyz.draumaz.hearth.MainActivity
   (`SheetBackdrop`, one per sheet), so only what the sheet covers frosts. Every sheet is the
   same height, its top just under Home's camera card (`LocalSheetAnchor`, measured by Home);
   control sheets switch to `LocalCompactControls` when that's too short for the full controls.
-- HDR (`Hdr.kt`, Android 14+ with headroom): a lit bulb past half brightness asks its own window
-  (a sheet's is separate) for HDR and draws past SDR white. Compose's gradients and tint filters
+- HDR (`Hdr.kt`, Android 14+ with headroom): a lit bulb asks its own window (a sheet's is
+  separate) for HDR and draws past SDR white. On 15+ the request is graded
+  (`desiredHdrHeadroom`, from none at 0% to the display's most at 100%), so the screen brightens
+  with the level; 14 can only switch, so it does past half brightness. Compose's gradients and tint filters
   are 8-bit, so `BulbIcon` uses a platform `RadialGradient` with colour longs and a `SrcIn` fill.
 - Comments explain *why*. Rethrow `CancellationException` before any generic catch.

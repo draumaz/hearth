@@ -170,7 +170,9 @@ fun HomeScreen(
                 val fits = with(density) { window.height.toDp() * 0.62f * 1.6f }
                 val wide = with(density) { window.width.toDp() } > fits
                 val sheetAnchor = LocalSheetAnchor.current
-                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                // Under the other items, so the card's glow spreads behind the chips above it
+                // rather than over them.
+                Box(Modifier.fillMaxWidth().zIndex(-1f), contentAlignment = Alignment.Center) {
                     HomeCameras(
                         vm, expandedCamera, onExpandCamera,
                         Modifier

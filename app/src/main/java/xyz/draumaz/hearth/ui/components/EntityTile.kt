@@ -300,7 +300,7 @@ fun EntityTile(
     val isLight = entity?.kind == EntityKind.Light
     val glowPaint = remember { android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG) }
     val glowBlur = remember { floatArrayOf(-1f) } // the radius glowPaint's filter was made for
-    val glowMax = if (dark) 0.5f else 0.38f
+    val glowMax = (if (dark) 0.5f else 0.38f) * GlowScale
     Box(
         modifier
             .drawBehind {
@@ -558,6 +558,12 @@ fun EntityTile(
         }
     }
 }
+
+/**
+ * Scales every glow (a lit light's tile, the camera card's) at every level, in both themes, so
+ * they stay in proportion to each other when tuned.
+ */
+const val GlowScale = 0.75f
 
 /**
  * How a tile arranges itself for the room it's given: [Row], badge beside the name (the usual);
