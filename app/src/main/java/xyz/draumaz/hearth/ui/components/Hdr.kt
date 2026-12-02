@@ -8,6 +8,9 @@ import android.view.View
 import android.view.ViewParent
 import android.view.Window
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.State
@@ -31,6 +34,15 @@ import java.util.function.Consumer
 class Hdr internal constructor(private val activity: Activity?) {
     private val ratio = mutableFloatStateOf(1f)
     private val requests = HashMap<Window, Int>()
+    /** Per window, what each requester wants, as a fraction of the display's headroom. */
+    private val wants = HashMap<Window, HashMap<Any, Float>>()
+
+    /**
+     * Android 15+ lets a window ask for just so much headroom, which the display then eases
+     * to: an HDR request can start at none and grow with a level, instead of the whole screen
+     * shifting the moment HDR switches on.
+     */
+    val graded: Boolean get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM
 
     /** Read it in draw, so a ramping display costs no recomposition. */
     val headroom: State<Float> get() = ratio
@@ -48,7 +60,24 @@ class Hdr internal constructor(private val activity: Activity?) {
         val n = (requests[window] ?: return) - 1
         if (n > 0) { requests[window] = n; return }
         requests.remove(window)
+        wants.remove(window)
         window.colorMode = ActivityInfo.COLOR_MODE_DEFAULT
+    }
+
+    /** Sets [who]'s share (0–1) of the headroom [window] asks for; the window asks for the most wanted. */
+    internal fun want(window: Window, who: Any, fraction: Float?) {
+        if (!graded) return
+        val map = wants.getOrPut(window) { HashMap() }
+        if (fraction == null) map.remove(who) else map[who] = fraction.coerceIn(0f, 1f)
+        val top = map.values.maxOrNull() ?: 0f
+        // The most this display can show (Android 16+); before that, the cap we'd use anyway.
+        val most = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
+            activity?.display?.highestHdrSdrRatio?.coerceIn(1f, MaxBoost) ?: MaxBoost
+        } else MaxBoost
+        // 1 is "no headroom" (HDR on, looking just like SDR); 0 would mean "the system's choice".
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+            window.desiredHdrHeadroom = 1f + (most - 1f) * top
+        }
     }
 
     /** The window [view] draws in: a dialog's (a bottom sheet's) if it's in one, else the activity's. */
@@ -88,19 +117,29 @@ fun ProvideHdr(activity: Activity, content: @Composable () -> Unit) {
 }
 
 /**
- * Asks for HDR while [wanted] (read in composition, so derive it from a level only through a
- * threshold) is true and this is on screen; returns the headroom to brighten with.
+ * Asks for HDR in proportion to [level] (0–1, read outside composition, so a dragged slider
+ * recomposes nothing) while this is on screen; returns the headroom to brighten with.
+ *
+ * Where the request can be graded ([Hdr.graded], Android 15+), HDR goes on with the level and
+ * the display's headroom follows it smoothly from none at 0 to all of it at 1. On Android 14 it
+ * can only be on or off, so it switches on past [legacyFrom] as before.
  */
 @Composable
-fun rememberHdrHeadroom(wanted: () -> Boolean): State<Float> {
+fun rememberHdrHeadroom(legacyFrom: Float = 0.5f, level: () -> Float): State<Float> {
     val hdr = LocalHdr.current
     val view = LocalView.current
-    val want by remember { derivedStateOf(wanted) }
+    val currentLevel by rememberUpdatedState(level)
+    val want by remember(hdr) { derivedStateOf { currentLevel().let { if (hdr.graded) it > 0.005f else it >= legacyFrom } } }
     if (want && hdr.supported) {
+        val token = remember { Any() }
         DisposableEffect(hdr, view) {
             val window = hdr.windowOf(view)
             window?.let(hdr::acquire)
-            onDispose { window?.let(hdr::release) }
+            onDispose { window?.let { hdr.want(it, token, null); hdr.release(it) } }
+        }
+        if (hdr.graded) LaunchedEffect(hdr, view) {
+            val window = hdr.windowOf(view) ?: return@LaunchedEffect
+            snapshotFlow { currentLevel().coerceIn(0f, 1f) }.collect { hdr.want(window, token, it) }
         }
     }
     return hdr.headroom

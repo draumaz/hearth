@@ -35,22 +35,26 @@ import kotlin.math.sqrt
 
 /**
  * A light's bulb that warms with its [level] (0–1): a glow swells behind it and the glass turns
- * from [ink] to amber. Past half brightness, on an HDR display, glass and glow climb above SDR
- * white, so a bulb at 100% looks lit rather than merely yellow. The level is read in draw, so a
+ * from [ink] to amber. On an HDR display, glass and glow climb above SDR white as it brightens
+ * (from the first percent on Android 15+, past half on 14), so a bulb at 100% looks lit rather
+ * than merely yellow. The level is read in draw, so a
  * slider dragging it costs no recomposition (only crossing the HDR threshold recomposes).
  * Size it with [modifier].
  */
 @Composable
 fun BulbIcon(icon: ImageVector, level: () -> Float, ink: Color, modifier: Modifier = Modifier) {
     val painter = rememberVectorPainter(icon)
-    val headroom = rememberHdrHeadroom { level() >= HdrFrom }
+    val headroom = rememberHdrHeadroom(legacyFrom = HdrFrom, level = level)
+    val graded = LocalHdr.current.graded
     val glowPaint = remember { android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG) }
     val layerPaint = remember { Paint() }
     Box(
         modifier.drawBehind {
             val l = level().coerceIn(0f, 1f)
-            val ramp = ((l - HdrFrom) / (1f - HdrFrom)).coerceIn(0f, 1f)
-            val boost = 1f + (headroom.value - 1f) * ramp * ramp
+            // Graded, the display's headroom already follows the level, so use all it gives;
+            // on Android 14 HDR is on from HdrFrom, so ramp into it from there.
+            val ramp = if (graded) 1f else ((l - HdrFrom) / (1f - HdrFrom)).coerceIn(0f, 1f).let { it * it }
+            val boost = 1f + (headroom.value - 1f) * ramp
             val hdr = boost > 1.001f
             if (l > 0f) {
                 val radius = size.minDimension * (0.55f + 0.45f * l)
@@ -98,7 +102,7 @@ private fun Color.pack(): Long {
     return android.graphics.Color.pack(c.red, c.green, c.blue, c.alpha, ColorSpace.get(ColorSpace.Named.LINEAR_EXTENDED_SRGB))
 }
 
-/** The level a bulb starts glowing past SDR white from, reaching the display's headroom at 100%. */
+/** On Android 14, the level a bulb starts glowing past SDR white from (its HDR is all or nothing). */
 private const val HdrFrom = 0.5f
 
 /**
