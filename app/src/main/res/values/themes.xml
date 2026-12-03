@@ -1,7 +1,17 @@
 <resources xmlns:tools="http://schemas.android.com/tools">
+    <!--
+        Wallpaper colours by default (hearth_window_dynamic is warm below Android 12), so the
+        window and splash match the app before Compose draws. With wallpaper colours turned off
+        in Settings, activities switch to Theme.Hearth.Warm before they're shown (WindowPalette).
+    -->
     <style name="Theme.Hearth" parent="android:Theme.Material.Light.NoActionBar">
-        <item name="android:windowBackground">#FFFFF8F4</item>
-        <item name="android:windowSplashScreenBackground" tools:targetApi="31">#FFFFF8F4</item>
+        <item name="android:windowBackground">@color/hearth_window_dynamic</item>
+        <item name="android:windowSplashScreenBackground" tools:targetApi="31">@color/hearth_window_dynamic</item>
         <item name="android:windowSplashScreenAnimatedIcon" tools:targetApi="31">@drawable/ic_launcher_foreground</item>
+    </style>
+
+    <style name="Theme.Hearth.Warm">
+        <item name="android:windowBackground">@color/hearth_window_warm</item>
+        <item name="android:windowSplashScreenBackground" tools:targetApi="31">@color/hearth_window_warm</item>
     </style>
 </resources>

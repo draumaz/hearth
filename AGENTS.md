@@ -89,11 +89,16 @@ adb shell am start -n xyz.draumaz.hearth.debug/xyz.draumaz.hearth.MainActivity
   (`SunPath`, from `sun.sun`) in Home's empty space below the tiles. Devices sections fold (`Settings.collapsedSections`, per Types/Rooms view).
 - The full-screen camera takes predictive back (`PredictiveBackHandler`) on the same
   layout-based shrink as its swipe-down, so committing morphs into the card from mid-gesture.
+  Zoomed in, a released pan glides on Android's fling curve and bounces off the picture's edges.
   Home's camera card swaps frames without a crossfade; the LIVE dot blinks per frame instead.
   Each frame's average colour and luminance (`toneOf`) light a glow behind the pager, eased
   between frames. Every glow is scaled by one `GlowScale`, so tile and camera stay in proportion.
 - Home's place chip stays quiet through a reconnect after a drop (spinner only) and calls it
   offline only after 12 s; Settings still shows the real state.
+- `ui/theme/WindowPalette` keeps the window background and splash (what shows before Compose's
+  first frame, e.g. as the QS panel opens) in the palette about to be drawn: wallpaper colours by
+  default, `Theme.Hearth.Warm` when the user turned them off (mirrored to SharedPreferences, as
+  DataStore can't be read that early).
 - `ui/HearthRoot` — connect screen vs. shell; tabs in an `AnimatedContent`, the nav pill, the
   control sheet, and the full-screen camera (shared bounds from the hero card).
 - Large screens (`ui/components/Panes.kt`, from Sustenance): `rememberPaneSplit()` splits a

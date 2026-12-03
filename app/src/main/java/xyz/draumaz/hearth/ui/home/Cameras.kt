@@ -74,6 +74,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -403,15 +404,53 @@ fun CameraFullscreen(
     var zoom by remember { mutableFloatStateOf(1f) }
     var pan by remember { mutableStateOf(Offset.Zero) }
     val zoomAnim = remember { androidx.compose.animation.core.Animatable(1f) }
+    var viewSize by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
+    // How far the zoomed picture can pan each way before its edge comes into view.
+    fun panLimit(): Offset {
+        val f = frame ?: return Offset.Zero
+        if (viewSize.width == 0 || f.width == 0 || f.height == 0) return Offset.Zero
+        val fit = minOf(viewSize.width / f.width.toFloat(), viewSize.height / f.height.toFloat())
+        return Offset(
+            ((f.width * fit * zoom - viewSize.width) / 2f).coerceAtLeast(0f),
+            ((f.height * fit * zoom - viewSize.height) / 2f).coerceAtLeast(0f),
+        )
+    }
+    val fling = remember { PanFling() }
+    val decay = androidx.compose.animation.rememberSplineBasedDecay<Float>()
+    val stretch = with(LocalDensity.current) { 90.dp.toPx() }
     val transform = rememberTransformableState { z, p, _ ->
         zoom = (zoom * z).coerceIn(0.8f, 5f)
-        if (zoom > 1.01f) pan += p
+        if (zoom > 1.01f) {
+            if (!fling.live) {
+                fling.live = true
+                fling.job?.cancel()
+                fling.tracker.resetTracking()
+                fling.travel = Offset.Zero
+            }
+            fling.travel += p
+            fling.tracker.addPosition(android.os.SystemClock.uptimeMillis(), fling.travel)
+            val limit = panLimit()
+            pan = Offset(rubberBand(pan.x, p.x, limit.x, stretch), rubberBand(pan.y, p.y, limit.y, stretch))
+        }
     }
     LaunchedEffect(transform.isTransformInProgress) {
-        if (!transform.isTransformInProgress && zoom < 1f) {
+        if (transform.isTransformInProgress) return@LaunchedEffect
+        val flung = fling.live
+        fling.live = false
+        if (zoom < 1f) {
+            fling.job?.cancel()
             zoomAnim.snapTo(zoom)
             launch { zoomAnim.animateTo(1f, ExpressiveSprings.jelly()) { zoom = value } }
             pan = Offset.Zero
+        } else if (zoom > 1.01f) {
+            // Let go mid-swipe and the picture glides on as a scroll does, slowing on Android's
+            // fling curve, and bounces off an edge it runs into (or springs back from past one).
+            val v = if (flung) fling.tracker.calculateVelocity() else androidx.compose.ui.unit.Velocity.Zero
+            val limit = panLimit()
+            fling.job = scope.launch {
+                launch { glide(pan.x, v.x, limit.x, decay) { pan = pan.copy(x = it) } }
+                launch { glide(pan.y, v.y, limit.y, decay) { pan = pan.copy(y = it) } }
+            }
         }
     }
 
@@ -466,6 +505,7 @@ fun CameraFullscreen(
             .pointerInput(Unit) {
                 detectTapGestures(onDoubleTap = {
                     haptics.tap()
+                    fling.job?.cancel()
                     scope.launch {
                         val target = if (zoom > 1.2f) 1f else 2.5f
                         zoomAnim.snapTo(zoom)
@@ -539,6 +579,7 @@ fun CameraFullscreen(
                     bmp, camera.name,
                     Modifier
                         .fillMaxSize()
+                        .onSizeChanged { viewSize = it }
                         .graphicsLayer { scaleX = zoom; scaleY = zoom; translationX = pan.x; translationY = pan.y },
                     contentScale = ContentScale.Fit,
                 )
@@ -575,6 +616,52 @@ fun CameraFullscreen(
                 )
             }
         }
+    }
+}
+
+/** A pan gesture's travel and speed, and the glide that follows it. */
+private class PanFling {
+    val tracker = androidx.compose.ui.input.pointer.util.VelocityTracker()
+    var travel = Offset.Zero
+    var live = false
+    var job: kotlinx.coroutines.Job? = null
+}
+
+/**
+ * One step of a pan along one axis: inside [limit] it follows the finger; pulled further past
+ * the edge, it gives less and less, as Android's overscroll does.
+ */
+private fun rubberBand(at: Float, delta: Float, limit: Float, stretch: Float): Float {
+    val over = kotlin.math.abs(at) - limit
+    val outward = delta != 0f && kotlin.math.sign(delta) == kotlin.math.sign(at)
+    return if (over > 0f && outward) at + delta * 0.5f / (1f + over / stretch) else at + delta
+}
+
+/**
+ * Carries a released pan on along one axis: from past the edge, a spring back to it; otherwise
+ * a decay on Android's scroll curve, and if that hits the edge, the speed it hit with throws the
+ * picture a little past and springs it back.
+ */
+private suspend fun glide(
+    from: Float,
+    velocity: Float,
+    limit: Float,
+    decay: androidx.compose.animation.core.DecayAnimationSpec<Float>,
+    set: (Float) -> Unit,
+) {
+    val a = Animatable(from)
+    val bounce = spring<Float>(dampingRatio = 0.62f, stiffness = 420f)
+    if (kotlin.math.abs(from) > limit) {
+        a.animateTo(from.coerceIn(-limit, limit), bounce, initialVelocity = velocity * 0.4f) { set(value) }
+        return
+    }
+    if (kotlin.math.abs(velocity) < 50f) return
+    a.updateBounds(-limit, limit)
+    val r = a.animateDecay(velocity, decay) { set(value) }
+    if (r.endReason == androidx.compose.animation.core.AnimationEndReason.BoundReached) {
+        val hit = r.endState.velocity.coerceIn(-3000f, 3000f) * 0.45f
+        a.updateBounds(null, null)
+        a.animateTo(a.value, bounce, initialVelocity = hit) { set(value) }
     }
 }
 

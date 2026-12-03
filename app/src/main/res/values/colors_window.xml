@@ -1,0 +1,6 @@
+<resources>
+    <!-- What a Hearth window shows before Compose's first frame: the theme's surface. -->
+    <color name="hearth_window_warm">#FFFFF8F4</color>
+    <!-- Wallpaper colours exist from Android 12 (values-v31, -v34); below that, only warm. -->
+    <color name="hearth_window_dynamic">@color/hearth_window_warm</color>
+</resources>

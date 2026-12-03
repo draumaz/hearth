@@ -15,17 +15,27 @@ import xyz.draumaz.hearth.ui.HearthRoot
 import xyz.draumaz.hearth.ui.components.ProvideHdr
 import xyz.draumaz.hearth.ui.HearthViewModel
 import xyz.draumaz.hearth.ui.theme.HearthTheme
+import xyz.draumaz.hearth.ui.theme.WindowPalette
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 
 class MainActivity : ComponentActivity() {
     private val vm: HearthViewModel by viewModels { HearthViewModel.factory(application as HearthApp) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // Before the window exists, so its first frame is already in the right palette.
+        WindowPalette.applyTheme(this)
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         if (savedInstanceState == null) handle(intent)
         setContent {
             val settings = vm.settings.collectAsStateWithLifecycle().value
-            HearthTheme(dynamicColor = settings?.dynamicColor ?: true) {
+            // Until DataStore answers, the palette the window was opened in.
+            val dynamic = settings?.dynamicColor ?: remember { WindowPalette.dynamic(this@MainActivity) }
+            LaunchedEffect(settings?.dynamicColor) {
+                settings?.dynamicColor?.let { WindowPalette.update(this@MainActivity, it) }
+            }
+            HearthTheme(dynamicColor = dynamic) {
                 ProvideHdr(this@MainActivity) {
                     HearthRoot(vm)
                 }

@@ -1,0 +1,4 @@
+<resources>
+    <!-- Near the dynamic scheme's light surface (neutral 98); v34 has the exact role. -->
+    <color name="hearth_window_dynamic">@android:color/system_neutral1_10</color>
+</resources>

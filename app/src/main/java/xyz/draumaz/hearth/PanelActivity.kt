@@ -15,6 +15,9 @@ import xyz.draumaz.hearth.ui.HearthRoot
 import xyz.draumaz.hearth.ui.components.ProvideHdr
 import xyz.draumaz.hearth.ui.HearthViewModel
 import xyz.draumaz.hearth.ui.theme.HearthTheme
+import xyz.draumaz.hearth.ui.theme.WindowPalette
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 
 /**
  * Hearth itself, embedded in the Quick Settings "Home" panel (Android 14+). Named by the
@@ -28,6 +31,8 @@ class PanelActivity : ComponentActivity() {
     private lateinit var dismiss: OnBackPressedCallback
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // Before the window exists, so its first frame is already in the right palette.
+        WindowPalette.applyTheme(this)
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         // Back at the root closes the whole panel: claim the gesture (so the system doesn't
@@ -41,7 +46,12 @@ class PanelActivity : ComponentActivity() {
         }
         setContent {
             val settings = vm.settings.collectAsStateWithLifecycle().value
-            HearthTheme(dynamicColor = settings?.dynamicColor ?: true) {
+            // Until DataStore answers, the palette the window was opened in.
+            val dynamic = settings?.dynamicColor ?: remember { WindowPalette.dynamic(this@PanelActivity) }
+            LaunchedEffect(settings?.dynamicColor) {
+                settings?.dynamicColor?.let { WindowPalette.update(this@PanelActivity, it) }
+            }
+            HearthTheme(dynamicColor = dynamic) {
                 ProvideHdr(this@PanelActivity) {
                     HearthRoot(vm, panel = true)
                 }

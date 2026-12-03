@@ -1,0 +1,4 @@
+<resources>
+    <!-- The same surface role Compose's dynamic scheme paints the app with. -->
+    <color name="hearth_window_dynamic">@android:color/system_surface_light</color>
+</resources>
