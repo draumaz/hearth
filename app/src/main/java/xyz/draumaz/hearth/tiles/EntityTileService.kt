@@ -1,6 +1,7 @@
 package xyz.draumaz.hearth.tiles
 
 import android.annotation.SuppressLint
+import android.app.KeyguardManager
 import android.app.PendingIntent
 import android.content.ComponentName
 import android.content.Context
@@ -12,6 +13,7 @@ import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.collectLatest
@@ -29,6 +31,7 @@ import xyz.draumaz.hearth.ha.KeepAlive
 import xyz.draumaz.hearth.ha.isTransportFailure
 import xyz.draumaz.hearth.ui.components.icon
 import xyz.draumaz.hearth.ui.components.stateLabel
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * A Quick Settings tile that switches one entity on and off. Android only offers tiles an app
@@ -36,8 +39,9 @@ import xyz.draumaz.hearth.ui.components.stateLabel
  * user binds each to an entity: from Settings, or by tapping a tile that has none yet.
  *
  * While the shade shows the tile it holds the session open and mirrors the entity's live state;
- * a tap takes the app's optimistic path, so the tile flips at once. A lock's tile asks for the
- * phone to be unlocked first, as its device control does. A long press reaches
+ * a tap takes the app's optimistic path, so the tile flips at once. A lock's tile locks straight
+ * away, even from the lock screen (locking only ever secures the door), but asks for the phone
+ * to be unlocked before it unlocks, as its device control does. A long press reaches
  * [MainActivity] through `QS_TILE_PREFERENCES`, which opens the entity's controls.
  */
 abstract class EntityTileService(private val slot: Int) : TileService() {
@@ -115,13 +119,6 @@ abstract class EntityTileService(private val slot: Int) : TileService() {
 
     override fun onClick() {
         super.onClick()
-        // A lock never acts from the lock screen: the user unlocks the phone, then it runs.
-        // Decided here, while the click is current, when the binding is already known.
-        val known = boundId
-        if (known != null && isLock(known) && isLocked) {
-            unlockAndRun { act(shown = null) }
-            return
-        }
         // What the tile shows is what the tap means. Read now, it lets the call go out as soon as
         // the session is authenticated, instead of waiting for every state in the house to load.
         val shown = when (qsTile?.state) {
@@ -129,7 +126,35 @@ abstract class EntityTileService(private val slot: Int) : TileService() {
             Tile.STATE_INACTIVE -> false
             else -> null
         }
+        // A lock doesn't unlock from the lock screen: the user unlocks the phone, then it runs.
+        // Locking needs no such step. Decided here, while the click is current, when the binding
+        // is already known.
+        val known = boundId
+        if (known != null && isLock(known) && isLocked && shown != true) {
+            unlockThen { act(shown = null) }
+            return
+        }
         act(shown)
+    }
+
+    /**
+     * Runs [block] once the user unlocks the phone. SystemUI hands [unlockAndRun]'s callback
+     * only to a bound tile, and a tile is unbound soon after the shade closes, so on its own the
+     * callback can wait until the shade is next opened: the tap seems to do nothing, then fires
+     * minutes later. The unlock itself is broadcast at once ([UnlockWatch]), so whichever arrives
+     * first runs it, and only once.
+     */
+    private fun unlockThen(block: () -> Unit) {
+        val once = AtomicBoolean(false)
+        var watch: Job? = null
+        val run = {
+            if (once.compareAndSet(false, true)) {
+                watch?.cancel()
+                block()
+            }
+        }
+        watch = UnlockWatch.arm(app, run)
+        unlockAndRun { run() }
     }
 
     /**
@@ -143,14 +168,15 @@ abstract class EntityTileService(private val slot: Int) : TileService() {
                 openApp(Intent(this@EntityTileService, MainActivity::class.java).putExtra(MainActivity.EXTRA_TILE_SLOT, slot))
                 return@during
             }
-            // Tapped before the tile learned its binding: still unlock first.
-            if (isLock(id) && isLocked) {
-                unlockAndRun { app.appScope.launch { KeepAlive.during(app) { toggle(id, target = null) } } }
+            // A lock is locked from what the tile shows (locking an already locked door does no
+            // harm), but only ever unlocked from its live state; a valve's tile doesn't show
+            // open/closed as on/off.
+            val target = shown?.not()?.takeIf { if (isLock(id)) !it else id.substringBefore('.') != "valve" }
+            // Tapped before the tile learned its binding: still unlock first, unless it's locking.
+            if (isLock(id) && target == null && keyguardLocked()) {
+                unlockThen { app.appScope.launch { KeepAlive.during(app) { toggle(id, target = null) } } }
                 return@during
             }
-            // Locks are only ever moved from their live state, never from what a tile last showed;
-            // a valve's tile doesn't show open/closed as on/off.
-            val target = shown?.not()?.takeIf { !isLock(id) && id.substringBefore('.') != "valve" }
             if (target != null) showGuess(id, target)
             if (!toggle(id, target) && target != null) showFailure(id, !target)
         }
@@ -166,13 +192,14 @@ abstract class EntityTileService(private val slot: Int) : TileService() {
                 if (remaining <= 0) return false
                 val result = if (target != null) {
                     if (!app.ha.awaitReady(remaining)) return false
-                    switch(id.substringBefore('.'), id, target)
+                    if (isLock(id)) app.ha.call("lock", "lock", listOf(id), predict = { it.copy(state = "locking") })
+                    else switch(id.substringBefore('.'), id, target)
                 } else {
                     if (!app.ha.awaitConnected(remaining)) return false
                     val e = app.ha.entities.value[id]?.takeIf { !it.isUnavailable } ?: return false
                     if (e.kind == EntityKind.Lock) {
                         // The last guard: whatever got here, a lock doesn't move while the phone is locked.
-                        if (isLocked) return false
+                        if (keyguardLocked()) return false
                         // Anything but locked (unlocked, open, jammed) locks; HA has no lock toggle.
                         val unlock = e.state == "locked"
                         app.ha.call("lock", if (unlock) "unlock" else "lock", listOf(id), predict = { it.copy(state = if (unlock) "unlocking" else "locking") })
@@ -201,14 +228,15 @@ abstract class EntityTileService(private val slot: Int) : TileService() {
      */
     private fun showGuess(id: String, on: Boolean) {
         if (id != boundId) return
+        val lock = isLock(id)
         val e = app.ha.entities.value[id]
         if (e != null) {
-            show(e.copy(state = if (on) "on" else "off"))
+            show(e.copy(state = if (lock) "locking" else if (on) "on" else "off"))
             return
         }
         val tile = qsTile ?: return
         tile.state = if (on) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
-        tile.subtitle = if (on) "On" else "Off"
+        tile.subtitle = if (lock) "Locking…" else if (on) "On" else "Off"
         tile.stateDescription = tile.subtitle
         tile.updateTile()
     }
@@ -225,6 +253,9 @@ abstract class EntityTileService(private val slot: Int) : TileService() {
     }
 
     private fun isLock(id: String) = id.substringBefore('.') == "lock"
+
+    /** The keyguard as the system has it now; unlike [isLocked], fine after the tile is unbound. */
+    private fun keyguardLocked() = getSystemService(KeyguardManager::class.java)?.isKeyguardLocked ?: true
 
     private fun openApp(intent: Intent) {
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)

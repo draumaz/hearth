@@ -54,8 +54,10 @@ adb shell am start -n xyz.draumaz.hearth.debug/xyz.draumaz.hearth.MainActivity
   Home's favourites first). While visible a tile holds the session and mirrors the entity; a tap
   flips the tile at once and decides on/off from what the tile showed, so the optimistic `call()`
   goes out as soon as the session is authenticated and subscribed (`HaRepository.awaitReady`), not
-  after the full state list. A lock waits for its live state and runs only after `unlockAndRun`, as
-  its device control requires unlock. The tap's work runs under `ha/KeepAlive` (an expedited
+  after the full state list. A lock tile showing unlocked locks at once, even from the lock screen (locking only
+  secures); unlocking waits for its live state and an unlock, run on whichever comes first of
+  `unlockAndRun`'s callback (held back while the tile is unbound) and `ACTION_USER_PRESENT`
+  (`tiles/UnlockWatch`). The tap's work runs under `ha/KeepAlive` (an expedited
   job): SystemUI's binding doesn't lift the process out of cached, so once the shade closes it
   would be frozen mid-call. A kept session that's gone quiet is pinged when a tile holds it, so a
   tap doesn't go down a socket that died while the process was frozen. A long press arrives as `QS_TILE_PREFERENCES` and opens the entity's controls.
