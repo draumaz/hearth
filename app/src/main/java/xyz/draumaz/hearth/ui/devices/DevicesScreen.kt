@@ -74,7 +74,7 @@ private enum class Filter(val label: String, val matches: (EntityState) -> Boole
 }
 
 /** The sections of the by-type view, in the order they're listed. */
-private enum class TypeGroup(val label: String) {
+internal enum class TypeGroup(val label: String) {
     Lights("Lights"), Switches("Switches"), Fans("Fans"), Climate("Climate"), Covers("Covers"),
     Locks("Locks"), Media("Media"), Scenes("Scenes & scripts"), Cameras("Cameras"), Sensors("Sensors");
 
@@ -101,7 +101,7 @@ private enum class TypeGroup(val label: String) {
  */
 private fun SectionMotion() = ExpressiveSprings.defaultSpatial(IntOffset.VisibilityThreshold)
 
-private val SensorDomains = setOf("sensor", "binary_sensor", "weather", "person", "device_tracker", "sun", "alarm_control_panel", "vacuum")
+internal val SensorDomains = setOf("sensor", "binary_sensor", "weather", "person", "device_tracker", "sun", "alarm_control_panel", "vacuum")
 
 /**
  * Every device, the same tiles as Home, grouped by type (lights together, locks together) or

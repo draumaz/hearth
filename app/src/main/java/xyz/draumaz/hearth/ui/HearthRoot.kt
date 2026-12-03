@@ -217,13 +217,6 @@ private fun MainShell(vm: HearthViewModel, panel: Boolean) {
                             expandedCamera = camera,
                             onExpandCamera = { camera = it },
                             onOpen = { sheetFor = it },
-                            // The panel has no Devices tab to go to, so it opens the full app.
-                            onBrowse = {
-                                if (panel) context.startActivity(
-                                    android.content.Intent(context, xyz.draumaz.hearth.MainActivity::class.java)
-                                        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-                                ) else tab = Tab.Devices
-                            },
                             bottomPadding = if (split != null) startBottom else bottom,
                             topPadding = top,
                             showCameras = split == null,

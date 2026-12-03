@@ -229,8 +229,13 @@ fun EntityTile(
             val bloom = Animatable(0f)
             blooms += bloom
             launch {
-                bloom.animateTo(1f, tween(520, easing = LinearEasing))
-                blooms -= bloom
+                // Removed however it ends: flicking through off and back on (a scrub past 0%)
+                // restarts this effect mid-bloom, and a ring left behind would stay frozen there.
+                try {
+                    bloom.animateTo(1f, tween(520, easing = LinearEasing))
+                } finally {
+                    blooms -= bloom
+                }
             }
         }
         wasActive = active
@@ -424,7 +429,7 @@ fun EntityTile(
                                     if (value != scrubValue) {
                                         val step = (value * 20).roundToInt()
                                         when {
-                                            value == quarter && (value == 0f || value == 1f) -> haptics.thud()
+                                            value == quarter && (value == 0f || value == 1f) -> haptics.extreme(value == 1f)
                                             value == quarter -> haptics.notch()
                                             step != lastStep -> haptics.tick()
                                         }

@@ -79,8 +79,10 @@ adb shell am start -n xyz.draumaz.hearth.debug/xyz.draumaz.hearth.MainActivity
   wherever a camera is shown on Home.
 - Home's favourites (`ui/home/FavouritesGrid`) are their own layout, not grid items: packed
   first-fit (`packTiles`, unit-tested) onto cells twice as fine as the tile columns, each tile
-  `Settings.tileSpans` wide and tall (default 2×1). Edit mode adds a frame with resize handles
-  and long-press reordering. A tile picks `TileLayout` Row / Stacked (tall) / Compact (one cell);
+  `Settings.tileSpans` wide and tall (default 2×1). There's no title or Edit button over them: a long
+  press in the empty space below the last item starts arranging (frame, resize handles,
+  long-press reordering, a Done bar; Back ends it too), and "Add devices" there opens
+  `AddToHomeSheet`, which adds and removes pinned entities in place without leaving Home. A tile picks `TileLayout` Row / Stacked (tall) / Compact (one cell);
   its corner radius is capped at a one-row tile's, so tall tiles stay rounded rectangles.
 - `HearthViewModel.dragLevels` holds a brightness or fan speed while a finger drags it (any
   slider or scrub), so every view of that entity follows the finger frame by frame instead of
@@ -89,6 +91,10 @@ adb shell am start -n xyz.draumaz.hearth.debug/xyz.draumaz.hearth.MainActivity
 - Home's backdrop (`HomeBackdrop`) is a faint dot grid that drifts with scroll only; it never
   animates by itself; with `Settings.sunArc` on (off by default) it adds a faint dotted sun path
   (`SunPath`, from `sun.sun`) in Home's empty space below the tiles. Devices sections fold (`Settings.collapsedSections`, per Types/Rooms view).
+- A sheet's big control (light slider, switch, lock) shares one height (`bigControlHeight`).
+  On/off-only things get `BigToggle`, a rocker whose plate tips about its middle (I/O marks,
+  lit and shaded halves); a light's glows like its tile. Slider ends (0 % / 100 %) play
+  `Haptics.extreme`, the heaviest effect, so off and full feel like the switch they are.
 - The full-screen camera takes predictive back (`PredictiveBackHandler`) on the same
   layout-based shrink as its swipe-down, so committing morphs into the card from mid-gesture.
   Zoomed in, a released pan glides on Android's fling curve and bounces off the picture's edges.

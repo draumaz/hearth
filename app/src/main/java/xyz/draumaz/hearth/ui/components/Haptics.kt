@@ -29,6 +29,9 @@ import androidx.compose.ui.platform.LocalView
  *   in the room.
  * - [notch]: a slider settling into a detent (25, 50, 75 %): a firm, crisp click.
  * - [thud]: hitting the end of a slider's travel.
+ * - [extreme]: a brightness or speed slider reaching 0 % (the thing goes off) or 100 % (full):
+ *   the heaviest in the set, so the ends of the travel feel like the on/off they are. Full is one
+ *   hard knock (a click fused into a deep thud); off drops away and lands.
  * - [press]: any long press (opening a tile's controls, picking a tile up to move, a camera's
  *   menu): the nav pill's tap, so holding and switching tabs feel of a piece.
  * - [spin]: a scene or script firing, a little whirl.
@@ -53,6 +56,34 @@ class Haptics internal constructor(private val view: View, private val compose: 
             VibrationEffect.startComposition().addPrimitive(VibrationEffect.Composition.PRIMITIVE_THUD, 0.8f).compose()
         } else if (supports(VibrationEffect.Composition.PRIMITIVE_CLICK)) {
             VibrationEffect.startComposition().addPrimitive(VibrationEffect.Composition.PRIMITIVE_CLICK, 1f).compose()
+        } else {
+            VibrationEffect.createPredefined(VibrationEffect.EFFECT_HEAVY_CLICK)
+        }
+    }
+
+    private val fullEffect: VibrationEffect by lazy {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            supports(VibrationEffect.Composition.PRIMITIVE_CLICK, VibrationEffect.Composition.PRIMITIVE_THUD)
+        ) {
+            VibrationEffect.startComposition()
+                .addPrimitive(VibrationEffect.Composition.PRIMITIVE_CLICK, 1f)
+                .addPrimitive(VibrationEffect.Composition.PRIMITIVE_THUD, 1f)
+                .compose()
+        } else {
+            VibrationEffect.createPredefined(VibrationEffect.EFFECT_HEAVY_CLICK)
+        }
+    }
+
+    private val offEffect: VibrationEffect by lazy {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            supports(VibrationEffect.Composition.PRIMITIVE_QUICK_FALL, VibrationEffect.Composition.PRIMITIVE_THUD)
+        ) {
+            VibrationEffect.startComposition()
+                .addPrimitive(VibrationEffect.Composition.PRIMITIVE_QUICK_FALL, 0.8f)
+                .addPrimitive(VibrationEffect.Composition.PRIMITIVE_THUD, 1f, 4)
+                .compose()
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && supports(VibrationEffect.Composition.PRIMITIVE_THUD)) {
+            VibrationEffect.startComposition().addPrimitive(VibrationEffect.Composition.PRIMITIVE_THUD, 1f).compose()
         } else {
             VibrationEffect.createPredefined(VibrationEffect.EFFECT_HEAVY_CLICK)
         }
@@ -115,6 +146,7 @@ class Haptics internal constructor(private val view: View, private val compose: 
     fun reject() = compose.performHapticFeedback(HapticFeedbackType.Reject)
     fun notch() = play(notchEffect, HapticFeedbackType.Confirm)
     fun thud() = play(thudEffect, HapticFeedbackType.LongPress)
+    fun extreme(full: Boolean) = play(if (full) fullEffect else offEffect, HapticFeedbackType.LongPress)
     fun press() = compose.performHapticFeedback(HapticFeedbackType.KeyboardTap)
     fun power(on: Boolean) =
         if (on) play(powerOnEffect, HapticFeedbackType.LongPress) else compose.performHapticFeedback(HapticFeedbackType.KeyboardTap)

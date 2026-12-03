@@ -97,11 +97,18 @@ class HeldValue(initial: Float) {
 /**
  * The big slider in a control sheet: wide across the sheet and vertically tall, filling from the
  * bottom up. Drags are relative (grab it anywhere and push up or down), a tap jumps to where you
- * touched. It ticks every 5%, thuds at either end, and stretches like rubber when pulled past
+ * touched. It ticks every 5%, knocks hard at either end (off and full), and stretches like rubber when pulled past
  * them, springing back on release. A flick carries on and glides to a stop (or bumps into an end);
  * a scrub that comes to rest before lifting stays exactly where it was left. [onValueChange]'s
  * second argument is true for the value it settles on.
  */
+/**
+ * The height of a sheet's one big control (the light's slider, a switch's toggle, a lock's
+ * button), shared so they all stand as tall as each other.
+ */
+@Composable
+fun bigControlHeight(): Dp = if (LocalCompactControls.current) 240.dp else 300.dp
+
 @Composable
 fun PillSlider(
     value: Float,
@@ -109,7 +116,7 @@ fun PillSlider(
     fill: Color,
     track: Color,
     modifier: Modifier = Modifier,
-    height: Dp = if (LocalCompactControls.current) 240.dp else 300.dp,
+    height: Dp = bigControlHeight(),
     icon: ImageVector? = null,
     iconTint: Color = Color.White,
     description: String = "",
@@ -170,9 +177,11 @@ fun PillSlider(
                     val tracker = VelocityTracker().apply { addPosition(down.uptimeMillis, down.position) }
                     fun apply(v: Float) {
                         val clamped = v.coerceIn(0f, 1f)
-                        if ((clamped == 0f || clamped == 1f) && clamped != held.value) haptics.thud()
                         val step = (clamped * 20).roundToInt()
-                        if (step != lastStep) { lastStep = step; haptics.tick() }
+                        // An end of the travel is off or full: its own heavy effect, not a tick
+                        // on top (a tick fired with it would blunt it).
+                        if ((clamped == 0f || clamped == 1f) && clamped != held.value) { lastStep = step; haptics.extreme(clamped == 1f) }
+                        else if (step != lastStep) { lastStep = step; haptics.tick() }
                         held.value = clamped
                         onChange(clamped, false)
                     }

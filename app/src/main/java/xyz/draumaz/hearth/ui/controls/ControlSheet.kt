@@ -87,6 +87,14 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.nativeCanvas
+import xyz.draumaz.hearth.ui.components.GlowScale
+import androidx.compose.ui.graphics.StrokeCap
+import kotlin.math.abs
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
@@ -312,7 +320,7 @@ private fun SheetHeader(entity: EntityState, subtitle: String, pinned: Boolean, 
 @Composable
 private fun LightControls(e: EntityState, vm: HearthViewModel, onLive: (Float?) -> Unit) {
     if (!e.supportsBrightness) {
-        BigToggle(e.state == "on", { vm.setOn(e, it) }, e.icon(), fill = tileColors(e, MaterialTheme.colorScheme, HearthTheme.dark).badge)
+        BigToggle(e.state == "on", { vm.setOn(e, it) }, e.icon(), fill = tileColors(e, MaterialTheme.colorScheme, HearthTheme.dark).badge, glow = true)
         return
     }
     val on = e.state == "on"
@@ -506,9 +514,9 @@ private fun LockControls(e: EntityState, vm: HearthViewModel) {
     val interaction = remember { MutableInteractionSource() }
     val busy = e.state == "locking" || e.state == "unlocking"
     val swing = rememberLockSwing(e)
-    // The sheet's only control, so it can be big; the icon keeps well inside the scallop's
-    // inner circle, clear of the lobes' valleys.
-    val button = if (LocalCompactControls.current) 168.dp else 220.dp
+    // The sheet's only control, as tall as a light's slider; the icon keeps well inside the
+    // scallop's inner circle, clear of the lobes' valleys.
+    val button = bigControlHeight()
     Box(
         Modifier
             .size(button)
@@ -682,8 +690,13 @@ private fun SensorDetails(e: EntityState, unit: String) {
 }
 
 /**
- * A tall pill switch for things that are only on or off: the fill springs up from the bottom
- * when on and drains when off, overshooting a touch either way.
+ * A tall rocker switch for things that are only on or off. Its plate sits in a recess and rocks
+ * on a pivot across its middle: on, the top is pressed in; off, the bottom. A finger on it
+ * starts the rock toward the other side, and letting go throws it the rest of the way with a
+ * wobble. The colour springs up the plate from the bottom when on and drains when off, and the
+ * plate's halves catch the light as a real rocker's do: the raised one lit, the pressed one in
+ * shade. The I and O marks show which half does what. A light's ([glow]) shines past its
+ * edges when on, as its tile does.
  */
 @Composable
 fun BigToggle(
@@ -692,32 +705,100 @@ fun BigToggle(
     icon: ImageVector,
     fill: Color = MaterialTheme.colorScheme.primary,
     track: Color = MaterialTheme.colorScheme.surfaceContainerHighest,
+    glow: Boolean = false,
 ) {
     val haptics = rememberHaptics()
     val level by animateFloatAsState(if (on) 1f else 0f, ExpressiveSprings.bouncy(), label = "bigToggle")
+    // The tile's glow, at full brightness (a switch is all or nothing), scaled like every glow.
+    val glowPaint = remember { android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG) }
+    val glowMax = (if (HearthTheme.dark) 0.5f else 0.38f) * GlowScale
     val iconPop = remember { Animatable(1f) }
     val scope = rememberCoroutineScope()
     val interaction = remember { MutableInteractionSource() }
-    val iconTint by animateColorAsState(if (on) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant, ExpressiveSprings.defaultEffects(), label = "bigToggleIcon")
+    val pressed by interaction.collectIsPressedAsState()
+    // +1: top pressed in (on); -1: bottom (off). Held, it leans part way toward the other side.
+    val tilt by animateFloatAsState(
+        when {
+            pressed -> if (on) 0.35f else -0.35f
+            on -> 1f
+            else -> -1f
+        },
+        if (pressed) ExpressiveSprings.fastSpatial() else ExpressiveSprings.jelly(),
+        label = "rocker",
+    )
+    val scheme = MaterialTheme.colorScheme
+    val plate = scheme.surfaceContainerHigh
+    val iconTint by animateColorAsState(if (on) scheme.onPrimary else scheme.onSurfaceVariant, ExpressiveSprings.defaultEffects(), label = "bigToggleIcon")
+    val dark = HearthTheme.dark
     Box(
         Modifier
-            .size(128.dp, if (LocalCompactControls.current) 160.dp else 240.dp)
-            .pressScale(interaction, 0.94f)
+            .size(128.dp, bigControlHeight())
+            .drawBehind {
+                val strength = level.coerceIn(0f, 1f)
+                if (!glow || strength < 0.01f) return@drawBehind
+                if (glowPaint.maskFilter == null) {
+                    glowPaint.maskFilter = android.graphics.BlurMaskFilter(26.dp.toPx(), android.graphics.BlurMaskFilter.Blur.NORMAL)
+                }
+                glowPaint.color = fill.copy(alpha = glowMax * strength).toArgb()
+                val inset = 4.dp.toPx() // tucked in, so the glow rises from under the switch
+                val r = 42.dp.toPx()
+                drawContext.canvas.nativeCanvas.drawRoundRect(
+                    inset, inset + 2.dp.toPx(), size.width - inset, size.height - inset + 2.dp.toPx(), r, r, glowPaint,
+                )
+            }
             .clip(RoundedCornerShape(42.dp))
             .background(track)
-            .drawBehind {
-                val h = size.height * level.coerceAtLeast(0f)
-                drawRect(fill, Offset(0f, size.height - h), Size(size.width, h))
-            }
             .clickable(interaction, indication = null, role = Role.Switch) {
                 haptics.power(!on)
                 scope.launch { iconPop.snapTo(0.6f); iconPop.animateTo(1f, ExpressiveSprings.jelly()) }
                 onToggle(!on)
-            },
+            }
+            .padding(7.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(icon, null, tint = iconTint, modifier = Modifier.size(44.dp).graphicsLayer { scaleX = iconPop.value; scaleY = iconPop.value })
+        Box(
+            Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    // A few degrees about the middle, seen up close, so the near half looms.
+                    rotationX = -tilt * RockerDegrees
+                    cameraDistance = 6f * density
+                    shape = RoundedCornerShape(35.dp)
+                    clip = true
+                }
+                .drawWithContent {
+                    drawRect(plate)
+                    val h = size.height * level.coerceAtLeast(0f)
+                    drawRect(fill, Offset(0f, size.height - h), Size(size.width, h))
+                    // Light from above: the raised half lit, the pressed one shaded.
+                    val t = tilt.coerceIn(-1.2f, 1.2f)
+                    val shade = Color.Black.copy(alpha = (if (dark) 0.22f else 0.12f) * abs(t))
+                    val lit = Color.White.copy(alpha = (if (dark) 0.08f else 0.16f) * abs(t))
+                    drawRect(Brush.verticalGradient(if (t > 0) listOf(shade, Color.Transparent, lit) else listOf(lit, Color.Transparent, shade)))
+                    // The pivot: a faint crease across the middle, parted around the icon.
+                    val crease = Color.Black.copy(alpha = if (dark) 0.18f else 0.08f)
+                    val gap = 34.dp.toPx()
+                    val y = size.height / 2f - 0.5.dp.toPx()
+                    val from = size.width * 0.14f
+                    val len = (size.width / 2f - gap - from).coerceAtLeast(0f)
+                    drawRect(crease, Offset(from, y), Size(len, 1.dp.toPx()))
+                    drawRect(crease, Offset(size.width / 2f + gap, y), Size(len, 1.dp.toPx()))
+                    // I on the top half, O on the bottom.
+                    val mark = iconTint.copy(alpha = 0.55f)
+                    val stroke = 3.dp.toPx()
+                    val iTop = size.height * 0.12f
+                    drawLine(mark, Offset(size.width / 2f, iTop), Offset(size.width / 2f, iTop + 16.dp.toPx()), stroke, StrokeCap.Round)
+                    drawCircle(mark, 8.dp.toPx(), Offset(size.width / 2f, size.height * 0.88f - 8.dp.toPx()), style = Stroke(stroke))
+                    drawContent()
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(icon, null, tint = iconTint, modifier = Modifier.size(44.dp).graphicsLayer { scaleX = iconPop.value; scaleY = iconPop.value })
+        }
     }
     Spacer(Modifier.height(12.dp))
     Text(if (on) "On" else "Off", style = MaterialTheme.typography.titleMediumEmphasized)
 }
+
+/** How far the rocker's plate tips each way. */
+private const val RockerDegrees = 7f

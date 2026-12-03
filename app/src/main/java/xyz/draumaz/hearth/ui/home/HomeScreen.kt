@@ -70,6 +70,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -81,6 +82,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -107,6 +109,36 @@ import xyz.draumaz.hearth.ui.components.rememberHaptics
 import xyz.draumaz.hearth.ui.nicknamed
 
 private const val FavouritesKey = "favourites"
+/** Between tiles, and between Home's rows: a little more than a list's, so Home breathes. */
+private val TileGap = 14.dp
+
+/**
+ * "Good morning", "Good evening"…: a soft line over the tiles, turning over with the hour.
+ * Deliberately quiet (no name, no date): it's there to make Home feel lived in, not to inform.
+ */
+@Composable
+private fun Greeting(modifier: Modifier = Modifier) {
+    var hour by remember { mutableIntStateOf(java.time.LocalTime.now().hour) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            val now = java.time.LocalTime.now()
+            kotlinx.coroutines.delay(((60 - now.minute) * 60L - now.second) * 1000L)
+            hour = java.time.LocalTime.now().hour
+        }
+    }
+    val text = when (hour) {
+        in 5..11 -> "Good morning"
+        in 12..16 -> "Good afternoon"
+        in 17..21 -> "Good evening"
+        else -> "Good night"
+    }
+    Text(
+        text,
+        style = MaterialTheme.typography.titleMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = modifier,
+    )
+}
 private const val ControlsKey = "controls"
 
 @Composable
@@ -116,7 +148,6 @@ fun HomeScreen(
     expandedCamera: String?,
     onExpandCamera: (String) -> Unit,
     onOpen: (String) -> Unit,
-    onBrowse: () -> Unit,
     bottomPadding: androidx.compose.ui.unit.Dp,
     topPadding: androidx.compose.ui.unit.Dp,
     showCameras: Boolean = true,
@@ -136,21 +167,44 @@ fun HomeScreen(
 
     val pinned = settings?.pinned.orEmpty()
     var editing by remember { mutableStateOf(false) }
+    var adding by remember { mutableStateOf(false) }
+    if (adding) AddToHomeSheet(vm, onDismiss = { adding = false })
+    androidx.activity.compose.BackHandler(enabled = editing) { editing = false }
+    // Everything taken off: nothing left to arrange.
+    LaunchedEffect(pinned.isEmpty()) { if (pinned.isEmpty() && settings?.pinned != null) editing = false }
     var order by remember(pinned) { mutableStateOf(pinned) }
 
     val hasCameras = showCameras && rememberHomeCameras(vm).isNotEmpty()
 
     // In a pane on a wide window the tiles get more room each, and the pane wider margins, so
     // a couple of favourites read as a cosy panel rather than a few chips in a big space.
-    val side = if (roomy) 24.dp else 16.dp
-    Box(Modifier.fillMaxSize()) {
+    val side = if (roomy) 24.dp else 20.dp
+    Box(
+        Modifier
+            .fillMaxSize()
+            // A long press in the empty space under the tiles arranges Home. Tiles and cards
+            // take their own long presses first; this sees only what lands past the last item.
+            .pointerInput(pinned.isNotEmpty()) {
+                if (pinned.isEmpty()) return@pointerInput
+                detectTapGestures(onLongPress = { at ->
+                    val info = gridState.layoutInfo
+                    val last = info.visibleItemsInfo.lastOrNull() ?: return@detectTapGestures
+                    if (last.index != info.totalItemsCount - 1) return@detectTapGestures
+                    val contentEnd = last.offset.y + last.size.height - info.viewportStartOffset
+                    if (at.y > contentEnd && !editing) {
+                        haptics.press()
+                        editing = true
+                    }
+                })
+            },
+    ) {
     HomeBackdrop(gridState, entities["sun.sun"].takeIf { settings?.sunArc == true }, Modifier.matchParentSize())
     LazyVerticalGrid(
         columns = GridCells.Adaptive(minSize = if (roomy) 220.dp else 164.dp),
         state = gridState,
         contentPadding = PaddingValues(start = side, end = if (roomy) 12.dp else side, top = topPadding + if (roomy) 20.dp else 12.dp, bottom = bottomPadding + 24.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(TileGap),
+        verticalArrangement = Arrangement.spacedBy(TileGap),
         modifier = Modifier
             .fillMaxSize(),
     ) {
@@ -177,7 +231,7 @@ fun HomeScreen(
                         vm, expandedCamera, onExpandCamera,
                         Modifier
                             .padding(vertical = 6.dp)
-                            .then(if (wide) Modifier.widthIn(max = fits) else Modifier.bleed(16.dp))
+                            .then(if (wide) Modifier.widthIn(max = fits) else Modifier.bleed(side))
                             // Sheets rise to just under the card (see LocalSheetAnchor): where it
                             // rests, so only with Home at the top.
                             .onGloballyPositioned {
@@ -189,17 +243,30 @@ fun HomeScreen(
                 }
             }
         }
-        item(key = "favHeader", span = { GridItemSpan(maxLineSpan) }) {
-            Row(Modifier.fillMaxWidth().padding(top = 8.dp, start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("Favourites", style = MaterialTheme.typography.titleLargeEmphasized, modifier = Modifier.weight(1f))
-                if (pinned.isNotEmpty()) {
-                    TextButton(onClick = { haptics.tap(); editing = !editing }) {
-                        AnimatedContent(editing, transitionSpec = { (scaleIn(ExpressiveSprings.fastSpatial(), 0.7f) + fadeIn()) togetherWith (scaleOut(ExpressiveSprings.fastSpatial(), 0.7f) + fadeOut()) }, label = "editBtn") {
-                            if (it) Text("Done") else Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Rounded.Edit, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Edit")
-                            }
-                        }
-                    }
+        // No title over the tiles: they're simply what's pinned. Above them, set well apart from
+        // the camera, a quiet greeting for the time of day; while arranging, a bar in its place
+        // says so and offers the way out (as do Back and the long press that started it).
+        if (!editing && order.isNotEmpty()) {
+            item(key = "greeting", span = { GridItemSpan(maxLineSpan) }) {
+                Greeting(Modifier.padding(top = 22.dp, start = 6.dp, bottom = 2.dp).animateItem())
+            }
+        }
+        if (editing) {
+            item(key = "editBar", span = { GridItemSpan(maxLineSpan) }) {
+                Row(
+                    Modifier.fillMaxWidth().padding(top = 14.dp, start = 6.dp).animateItem(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "Drag to move, pull an edge to resize",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f),
+                    )
+                    androidx.compose.material3.FilledTonalButton(
+                        onClick = { haptics.tap(); editing = false },
+                        shapes = androidx.compose.material3.ButtonDefaults.shapes(),
+                    ) { Text("Done") }
                 }
             }
         }
@@ -209,7 +276,7 @@ fun HomeScreen(
                 Box(Modifier.fillMaxWidth().height(220.dp), contentAlignment = Alignment.Center) { LoadingIndicator(Modifier.size(64.dp)) }
             }
         } else if (order.isEmpty() && settings?.pinned != null) {
-            item(key = "empty", span = { GridItemSpan(maxLineSpan) }) { EmptyFavourites(onBrowse) }
+            item(key = "empty", span = { GridItemSpan(maxLineSpan) }) { EmptyFavourites(onAdd = { haptics.tap(); adding = true }) }
         }
 
         if (order.isNotEmpty()) {
@@ -227,7 +294,7 @@ fun HomeScreen(
                     addTile = { modifier ->
                         val interaction = remember { MutableInteractionSource() }
                         Surface(
-                            onClick = { haptics.tap(); editing = false; onBrowse() },
+                            onClick = { haptics.tap(); adding = true },
                             modifier = modifier.pressScale(interaction),
                             shape = CircleShape, // a pill, like the tiles
                             color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -250,7 +317,7 @@ fun HomeScreen(
                         onScrub = { e, v, final -> if (e.kind == EntityKind.Fan) vm.setFanSpeed(e, v, final) else vm.setBrightness(e, v, final) },
                         editing = editing,
                         selected = id == selected,
-                        minHeight = if (roomy) 112.dp else 84.dp,
+                        minHeight = if (roomy) 112.dp else 92.dp,
                         liveLevel = vm.dragLevels[id],
                         layout = layout,
                         modifier = modifier,
@@ -610,20 +677,20 @@ private fun SummaryChips(
 }
 
 @Composable
-private fun EmptyFavourites(onBrowse: () -> Unit) {
+private fun EmptyFavourites(onAdd: () -> Unit) {
     Column(Modifier.fillMaxWidth().padding(vertical = 32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         HearthMark(Icons.Rounded.Home, size = 120.dp)
         Spacer(Modifier.height(20.dp))
         Text("Nothing pinned yet", style = MaterialTheme.typography.titleLargeEmphasized)
         Spacer(Modifier.height(6.dp))
         Text(
-            "Star devices in Devices, or from any device's controls, to keep them here.",
+            "Add the devices you use most to keep them here.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 32.dp),
             textAlign = androidx.compose.ui.text.style.TextAlign.Center,
         )
         Spacer(Modifier.height(16.dp))
-        androidx.compose.material3.FilledTonalButton(onClick = onBrowse, shapes = androidx.compose.material3.ButtonDefaults.shapes()) { Text("Browse devices") }
+        androidx.compose.material3.FilledTonalButton(onClick = onAdd, shapes = androidx.compose.material3.ButtonDefaults.shapes()) { Text("Add devices") }
     }
 }

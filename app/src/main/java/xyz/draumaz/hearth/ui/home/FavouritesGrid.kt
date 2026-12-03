@@ -96,8 +96,8 @@ fun FavouritesGrid(
     val density = LocalDensity.current
     val haptics = rememberHaptics()
     val scope = rememberCoroutineScope()
-    val gap = 10.dp
-    val rowHeight = if (roomy) 112.dp else 84.dp
+    val gap = 14.dp
+    val rowHeight = if (roomy) 112.dp else 92.dp
     val minColumn = if (roomy) 220.dp else 164.dp
 
     // A tile being moved (lifted stays set while it settles back into place after the drop).
