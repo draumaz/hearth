@@ -31,6 +31,8 @@ import xyz.draumaz.hearth.ui.components.SheetBackdropPane
 import xyz.draumaz.hearth.ui.components.PaneSplit
 import xyz.draumaz.hearth.ui.components.Panes
 import xyz.draumaz.hearth.ui.components.rememberPaneSplit
+import xyz.draumaz.hearth.ui.components.rememberHdrHeadroom
+import xyz.draumaz.hearth.ha.EntityKind
 import xyz.draumaz.hearth.ui.controls.ControlPane
 import xyz.draumaz.hearth.ui.home.HomeCameras
 import xyz.draumaz.hearth.ui.home.rememberHomeCameras
@@ -182,6 +184,22 @@ private fun MainShell(vm: HearthViewModel, panel: Boolean) {
     val sideBySide = split != null && !split.stacked
     val controlsInPane = split != null && tab != Tab.Settings
     val homeCameras = rememberHomeCameras(vm)
+
+    // Home's lit bulbs put the window into HDR, which lifts the whole screen's luminance. Hold
+    // that level for as long as the shell is up, whatever tab is showing, so going to Devices or
+    // Settings doesn't dim the screen and coming back doesn't flare it again. On Home the tiles
+    // ask for the same, and the window takes the most anyone wants.
+    val homeSettings by vm.settings.collectAsStateWithLifecycle()
+    rememberHdrHeadroom {
+        val pinned = homeSettings?.pinned ?: return@rememberHdrHeadroom 0f
+        pinned.maxOfOrNull { id ->
+            val e = entities[id]
+            when {
+                e == null || e.kind != EntityKind.Light -> 0f
+                else -> vm.dragLevels[id] ?: if (e.state == "on") e.brightness ?: (if (e.optimistic) 0f else 1f) else 0f
+            }
+        } ?: 0f
+    }
 
     BackHandler(enabled = camera != null) { camera = null }
     BackHandler(enabled = camera == null && tab != Tab.Home) { tab = Tab.Home }

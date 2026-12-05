@@ -64,7 +64,8 @@ Hearth on Wear OS replaces [WristBridge](https://github.com/draumaz/wristbridge)
    one.
 2. In Hearth, enter your server's address (for example `http://homeassistant.local:8123`) and the
    token, or scan the token's QR code.
-3. Hearth picks a few favourites to start; tap **Edit** on Home to change them.
+3. Hearth picks a few favourites to start; long-press the empty space below them on Home to
+   arrange them, or tap **Add devices** there to add more.
 
 The token is stored encrypted with an Android Keystore key and is never backed up.
 
