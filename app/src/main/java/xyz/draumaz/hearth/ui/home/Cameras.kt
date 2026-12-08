@@ -366,7 +366,9 @@ private fun LivePill(live: Boolean, frames: Int, modifier: Modifier = Modifier) 
 /**
  * A camera filling the screen, streaming MJPEG from Home Assistant's proxy (falling back to a
  * still a second when the camera has no stream). Pinch to zoom, double-tap to zoom in or back
- * out; the zoom springs home when you let go below 1×.
+ * out; the zoom springs home when you let go below 1×. It carries no background of its own:
+ * the page behind fades away while it's up, so what shows through its letterboxing is the
+ * Home screen's real backdrop, one continuous surface through the morph.
  */
 @Composable
 fun CameraFullscreen(
@@ -492,13 +494,9 @@ fun CameraFullscreen(
     }
     val backEdgeShift = with(density) { 24.dp.toPx() }
 
-    // The scrim stays put (and outside the shared bounds) so the home page shows through as it fades.
-    Box(
-        Modifier
-            .fillMaxSize()
-            .graphicsLayer { alpha = (1f - progress() - 0.45f * back.value).coerceIn(0f, 1f) }
-            .background(Color.Black)
-    )
+    // No scrim and no backdrop of its own: the page behind fades away instead (see HomeScreen's
+    // pageFade), so the view floats over Home's real backdrop and the morph never spawns a
+    // second copy of it.
     Box(
         Modifier
             .fillMaxSize()
@@ -571,8 +569,7 @@ fun CameraFullscreen(
                     translationY = dismiss.value.coerceAtMost(0f)
                     clip = true
                     shape = RoundedCornerShape((36.dp * (progress() * 3f + back.value * 2f)).coerceAtMost(36.dp))
-                }
-                .background(Color.Black),
+                },
         ) {
             frame?.let { bmp ->
                 Image(
@@ -583,7 +580,7 @@ fun CameraFullscreen(
                         .graphicsLayer { scaleX = zoom; scaleY = zoom; translationX = pan.x; translationY = pan.y },
                     contentScale = ContentScale.Fit,
                 )
-            } ?: LoadingIndicator(Modifier.align(Alignment.Center), color = Color.White)
+            } ?: LoadingIndicator(Modifier.align(Alignment.Center))
 
             Row(
                 Modifier
@@ -594,8 +591,8 @@ fun CameraFullscreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(Modifier.weight(1f)) {
-                    Text(camera.name, style = MaterialTheme.typography.titleLargeEmphasized, color = Color.White)
-                    Text(if (streaming) "Live stream" else "Refreshing every second", style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.7f))
+                    Text(camera.name, style = MaterialTheme.typography.titleLargeEmphasized, color = MaterialTheme.colorScheme.onSurface)
+                    Text(if (streaming) "Live stream" else "Refreshing every second", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f))
                 }
                 FilledTonalIconButton(onClick = { haptics.tap(); onClose() }, shapes = IconButtonDefaults.shapes()) {
                     Icon(Icons.Rounded.Close, "Close")

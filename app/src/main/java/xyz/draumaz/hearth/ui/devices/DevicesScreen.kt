@@ -116,6 +116,7 @@ fun DevicesScreen(
     topPadding: Dp,
     bottomPadding: Dp,
     selected: String? = null,
+    cameraOpen: Boolean = false,
 ) {
     val entities by vm.entities.collectAsStateWithLifecycle()
     val registry by vm.registry.collectAsStateWithLifecycle()
@@ -131,6 +132,10 @@ fun DevicesScreen(
 
     // Grouping only depends on which entities exist and where, not their states, so it
     // isn't redone on every state change.
+    // The full-screen camera carries no background: the list fades out from under it, as on
+    // Home, and back in as the view morphs away.
+    val pageFade by animateFloatAsState(if (!cameraOpen) 1f else 0f, ExpressiveSprings.defaultEffects(), label = "camFade")
+
     val ids = entities.keys
     val sections = remember(ids, registry, query, filter, byType) {
         val q = query.trim().lowercase()
@@ -162,7 +167,9 @@ fun DevicesScreen(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = topPadding + 8.dp, bottom = bottomPadding + 24.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier
+            .fillMaxSize()
+            .graphicsLayer { alpha = pageFade },
     ) {
         item(key = "title", span = { GridItemSpan(maxLineSpan) }) {
             Row(Modifier.padding(start = 4.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {

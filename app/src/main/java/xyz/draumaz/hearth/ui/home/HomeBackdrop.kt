@@ -42,19 +42,29 @@ import androidx.compose.ui.unit.dp
  */
 @Composable
 fun HomeBackdrop(gridState: LazyGridState, sun: EntityState?, modifier: Modifier = Modifier) {
-    val scheme = MaterialTheme.colorScheme
-    val dark = scheme.surface.luminance() < 0.5f
-    val dotColor = scheme.onSurface.copy(alpha = if (dark) 0.09f else 0.075f)
-
     // How far Home has scrolled, read only in draw. Past the first item the exact offset isn't
     // known; a large stand-in carries the cloud's bright part away up the screen.
     fun drift(): Float =
         if (gridState.firstVisibleItemIndex == 0) gridState.firstVisibleItemScrollOffset.toFloat() else 4000f
 
     Box(modifier) {
+    BackdropDots(Modifier.matchParentSize()) { drift() }
+    SunArc(gridState, sun, Modifier.matchParentSize())
+    }
+}
+
+/**
+ * The backdrop's faint dot grid on its own. [drift] is read only in draw, so a constant asks
+ * for no frames; Home passes its scroll offset.
+ */
+@Composable
+private fun BackdropDots(modifier: Modifier = Modifier, drift: () -> Float = { 0f }) {
+    val scheme = MaterialTheme.colorScheme
+    val dark = scheme.surface.luminance() < 0.5f
+    val dotColor = scheme.onSurface.copy(alpha = if (dark) 0.09f else 0.075f)
+
     Box(
-        Modifier
-            .matchParentSize()
+        modifier
             // Offscreen, so the mask below fades the dots alone, not what's behind them.
             .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
             .drawWithCache {
@@ -88,8 +98,6 @@ fun HomeBackdrop(gridState: LazyGridState, sun: EntityState?, modifier: Modifier
                 }
             },
     )
-    SunArc(gridState, sun, Modifier.matchParentSize())
-    }
 }
 
 /**

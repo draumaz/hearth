@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SharedTransitionLayout
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -70,7 +71,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import xyz.draumaz.hearth.ui.components.ExpressiveSprings
@@ -251,6 +252,7 @@ private fun MainShell(vm: HearthViewModel, panel: Boolean) {
                             topPadding = top,
                             bottomPadding = if (split != null) startBottom else bottom,
                             selected = selected,
+                            cameraOpen = camera != null,
                         ) }
                         Tab.Settings -> SettingsScreen(vm, settingsList, top, bottom, split)
                     }
@@ -272,7 +274,15 @@ private fun MainShell(vm: HearthViewModel, panel: Boolean) {
                         .then(if (sideBySide) Modifier.width(split!!.start) else Modifier.fillMaxWidth()),
                     contentAlignment = Alignment.BottomCenter,
                 ) {
-                    SnackbarHost(snackbar, Modifier.padding(bottom = bottom))
+                    // The camera view is transparent: a snackbar would show through it, so it
+                    // fades out of the way while one is up.
+                    AnimatedVisibility(
+                        visible = camera == null,
+                        enter = fadeIn(ExpressiveSprings.fastEffects()),
+                        exit = fadeOut(ExpressiveSprings.fastEffects()),
+                    ) {
+                        SnackbarHost(snackbar, Modifier.padding(bottom = bottom))
+                    }
                     AnimatedVisibility(
                         visible = camera == null && !panel,
                         enter = fadeIn(ExpressiveSprings.defaultEffects()) + scaleIn(ExpressiveSprings.bouncy(), 0.8f),
@@ -303,7 +313,7 @@ private fun MainShell(vm: HearthViewModel, panel: Boolean) {
                     if (id != null && entity != null) {
                         CameraFullscreen(entity.nicknamed(vm.settings.collectAsStateWithLifecycle().value), vm, onClose = { camera = null }, modifier = Modifier.sharedCamera(id, this))
                     } else {
-                        Box(Modifier.fillMaxSize().background(Color.Black))
+                        Box(Modifier.fillMaxSize())
                     }
                 }
 
@@ -358,6 +368,9 @@ private fun EndPane(
     val padding = if (split.stacked) PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = bottom + 8.dp)
     else PaddingValues(start = 12.dp, end = 24.dp, top = top + 20.dp, bottom = navBar + 24.dp)
     val cameras = rememberHomeCameras(vm)
+    // The full-screen camera carries no background: the pane's content fades out from under it,
+    // as on Home and Devices, and back in when it closes.
+    val pageFade by animateFloatAsState(if (camera == null) 1f else 0f, ExpressiveSprings.defaultEffects(), label = "endPaneFade")
     AnimatedContent(
         targetState = selected,
         transitionSpec = {
@@ -366,7 +379,7 @@ private fun EndPane(
         },
         contentKey = { it != null },
         label = "endPane",
-        modifier = Modifier.fillMaxSize().padding(padding),
+        modifier = Modifier.fillMaxSize().padding(padding).graphicsLayer { alpha = pageFade },
     ) { id ->
         when {
             id != null -> AnimatedContent(id, transitionSpec = { fadeIn(ExpressiveSprings.defaultEffects()) togetherWith fadeOut(ExpressiveSprings.fastEffects()) }, label = "controls") {

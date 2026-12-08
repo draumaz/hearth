@@ -176,6 +176,11 @@ fun HomeScreen(
 
     val hasCameras = showCameras && rememberHomeCameras(vm).isNotEmpty()
 
+    // The full-screen camera carries no background, so the page fades out from under it: only
+    // the backdrop stays up behind the picture, the title and the dial. The grid fades back in
+    // as the view morphs into its card.
+    val pageFade by animateFloatAsState(if (expandedCamera == null) 1f else 0f, ExpressiveSprings.defaultEffects(), label = "camFade")
+
     // In a pane on a wide window the tiles get more room each, and the pane wider margins, so
     // a couple of favourites read as a cosy panel rather than a few chips in a big space.
     val side = if (roomy) 24.dp else 20.dp
@@ -206,7 +211,8 @@ fun HomeScreen(
         horizontalArrangement = Arrangement.spacedBy(TileGap),
         verticalArrangement = Arrangement.spacedBy(TileGap),
         modifier = Modifier
-            .fillMaxSize(),
+            .fillMaxSize()
+            .graphicsLayer { alpha = pageFade },
     ) {
         item(key = "chips", span = { GridItemSpan(maxLineSpan) }) {
             SummaryChips(
