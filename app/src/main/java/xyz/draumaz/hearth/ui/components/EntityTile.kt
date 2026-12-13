@@ -142,6 +142,7 @@ fun EntityTile(
     minHeight: Dp = 84.dp,
     liveLevel: Float? = null,
     layout: TileLayout = TileLayout.Row,
+    customGlyph: String? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
     val dark = HearthTheme.dark
@@ -502,7 +503,7 @@ fun EntityTile(
                 contentAlignment = Alignment.Center,
             ) {
                 AnimatedContent(
-                    targetState = entity?.icon() ?: Icons.Rounded.QuestionMark,
+                    targetState = entity?.icon(customGlyph) ?: Icons.Rounded.QuestionMark,
                     transitionSpec = {
                         (fadeIn(ExpressiveSprings.fastEffects()) + androidx.compose.animation.scaleIn(ExpressiveSprings.fastSpatial(), 0.6f)) togetherWith
                             (fadeOut(ExpressiveSprings.fastEffects()) + androidx.compose.animation.scaleOut(ExpressiveSprings.fastSpatial(), 0.6f))

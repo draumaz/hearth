@@ -88,7 +88,7 @@ private fun QsTilesCard(vm: HearthViewModel, s: Settings, entities: Map<String, 
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(
-                    e?.icon() ?: Icons.Rounded.PowerSettingsNew, null, Modifier.size(20.dp),
+                    e?.icon(s.entityIcons) ?: Icons.Rounded.PowerSettingsNew, null, Modifier.size(20.dp),
                     tint = if (id == null) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Spacer(Modifier.width(12.dp))
@@ -107,7 +107,7 @@ private fun QsTilesCard(vm: HearthViewModel, s: Settings, entities: Map<String, 
                         haptics.tap()
                         // The system asks the user, and says itself if the tile's already there.
                         context.getSystemService(StatusBarManager::class.java)?.requestAddTileService(
-                            EntityTileService.component(context, slot), e.name, TileIcons.of(context, e.icon()), context.mainExecutor,
+                            EntityTileService.component(context, slot), e.name, TileIcons.of(context, e.icon(s.entityIcons)), context.mainExecutor,
                         ) {}
                     }) {
                         Icon(Icons.Rounded.AddCircleOutline, "Add ${e.name} to Quick Settings")
@@ -188,7 +188,7 @@ fun QsTilePicker(vm: HearthViewModel, slot: Int, onDismiss: () -> Unit) {
                                 Text(registry.areaOf(e.entityId)?.name ?: e.entityId, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             },
                             leadingContent = {
-                                Icon(e.icon(), null, tint = if (favourite) MaterialTheme.colorScheme.primary else LocalContentColor.current)
+                                Icon(e.icon(settings?.entityIcons), null, tint = if (favourite) MaterialTheme.colorScheme.primary else LocalContentColor.current)
                             },
                             trailingContent = { RadioButton(selected = e.entityId == current, onClick = null) },
                             // No fill for favourites: a filled row reads as already chosen.

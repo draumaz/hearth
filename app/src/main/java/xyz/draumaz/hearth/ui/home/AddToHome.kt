@@ -142,7 +142,7 @@ fun AddToHomeSheet(vm: HearthViewModel, onDismiss: () -> Unit) {
                                 Text(registry.areaOf(e.entityId)?.name ?: e.entityId, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             },
                             leadingContent = {
-                                Icon(e.icon(), null, tint = if (onHome) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                                Icon(e.icon(settings?.entityIcons), null, tint = if (onHome) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
                             },
                             trailingContent = {
                                 // Plus to add; once on Home, a filled check (tap again to take it off).

@@ -299,6 +299,12 @@ class HearthViewModel(private val app: HearthApp) : ViewModel() {
 
     fun setPinned(ids: List<String>) = viewModelScope.launch { store.setPinned(ids) }
     fun setTileSpan(id: String, span: xyz.draumaz.hearth.data.TileSpan?) = viewModelScope.launch { store.setTileSpan(id, span) }
+    fun setEntityIcon(id: String, glyph: String?) = viewModelScope.launch {
+        store.setEntityIcon(id, glyph)
+        settings.value?.qsTiles.orEmpty().forEach { (slot, entityId) ->
+            if (entityId == id) EntityTileService.refresh(app, slot)
+        }
+    }
     fun setCameras(ids: List<String>?) = viewModelScope.launch { store.setCameras(ids) }
     fun setCameraName(id: String, name: String?) = viewModelScope.launch { store.setCameraName(id, name) }
     fun setWatchEntities(ids: List<String>?) = viewModelScope.launch { store.setWatchEntities(ids) }

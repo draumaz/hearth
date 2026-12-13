@@ -269,6 +269,7 @@ fun DevicesScreen(
                         onScrub = { e, v, final -> if (e.kind == EntityKind.Fan) vm.setFanSpeed(e, v, final) else vm.setBrightness(e, v, final) },
                         selected = id == selected,
                         liveLevel = vm.dragLevels[id],
+                        customGlyph = settings?.entityIcons?.get(id),
                         modifier = Modifier.fillMaxWidth(),
                     )
                     AnimatedVisibility(

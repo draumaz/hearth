@@ -44,6 +44,8 @@ data class Settings(
     val collapsedSections: Set<String> = emptySet(),
     /** Favourites the user resized on Home, by entity id. Unlisted ones are [TileSpan.Default]. */
     val tileSpans: Map<String, TileSpan> = emptyMap(),
+    /** Custom icon glyphs chosen for entities, by entity id → glyph key. Unlisted ones use the default icon. */
+    val entityIcons: Map<String, String> = emptyMap(),
 )
 
 /**
@@ -90,6 +92,9 @@ class SettingsStore(context: Context) {
                 val (id, size) = line.split(TAB, limit = 2).takeIf { it.size == 2 } ?: return@mapNotNull null
                 val (w, h) = size.split(",").mapNotNull { it.toIntOrNull() }.takeIf { it.size == 2 } ?: return@mapNotNull null
                 id to TileSpan(w.coerceAtLeast(1), h.coerceIn(1, TileSpan.MaxHeight))
+            }.toMap(),
+            entityIcons = p[ENTITY_ICONS].orEmpty().lineSequence().mapNotNull { line ->
+                line.split(TAB, limit = 2).takeIf { it.size == 2 && it[1].isNotBlank() }?.let { it[0] to it[1] }
             }.toMap(),
         )
     }.distinctUntilChanged()
@@ -141,6 +146,15 @@ class SettingsStore(context: Context) {
         if (span != null && span != TileSpan.Default) lines += "$id$TAB${span.w},${span.h}"
         if (lines.isEmpty()) p.remove(TILE_SPANS) else p[TILE_SPANS] = lines.joinToString(SEP)
     }
+    /** A null or blank [glyph] clears the custom icon, returning to the entity's default. */
+    suspend fun setEntityIcon(id: String, glyph: String?) = store.edit { p ->
+        val lines = p[ENTITY_ICONS].orEmpty().lineSequence()
+            .filter { it.isNotBlank() && it.substringBefore(TAB) != id }
+            .toMutableList()
+        val clean = glyph?.trim()
+        if (!clean.isNullOrEmpty()) lines += "$id$TAB$clean"
+        if (lines.isEmpty()) p.remove(ENTITY_ICONS) else p[ENTITY_ICONS] = lines.joinToString(SEP)
+    }
     suspend fun setSectionCollapsed(key: String, collapsed: Boolean) = store.edit {
         val now = it[COLLAPSED].orEmpty()
         it[COLLAPSED] = if (collapsed) now + key else now - key
@@ -168,5 +182,6 @@ class SettingsStore(context: Context) {
         val WIDGET_CAMERA = stringPreferencesKey("widget_camera")
         val COLLAPSED = stringSetPreferencesKey("collapsed_sections")
         val TILE_SPANS = stringPreferencesKey("tile_spans")
+        val ENTITY_ICONS = stringPreferencesKey("entity_icons")
     }
 }

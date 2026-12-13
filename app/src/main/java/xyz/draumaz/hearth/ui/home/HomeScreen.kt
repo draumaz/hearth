@@ -101,6 +101,7 @@ import xyz.draumaz.hearth.ui.controls.ControlPane
 import xyz.draumaz.hearth.ui.components.EntityTile
 import xyz.draumaz.hearth.ui.components.ExpressiveSprings
 import xyz.draumaz.hearth.ui.components.GlassBottomSheet
+import xyz.draumaz.hearth.ui.components.IconPickerSheet
 import xyz.draumaz.hearth.ui.components.LocalSheetAnchor
 import xyz.draumaz.hearth.ui.components.HearthMark
 import xyz.draumaz.hearth.ui.components.formatNumber
@@ -168,7 +169,18 @@ fun HomeScreen(
     val pinned = settings?.pinned.orEmpty()
     var editing by remember { mutableStateOf(false) }
     var adding by remember { mutableStateOf(false) }
+    var pickingIconFor by remember { mutableStateOf<String?>(null) }
     if (adding) AddToHomeSheet(vm, onDismiss = { adding = false })
+    pickingIconFor?.let { id ->
+        entities[id]?.let { entity ->
+            IconPickerSheet(
+                entity = entity,
+                currentGlyph = settings?.entityIcons?.get(id),
+                onPick = { vm.setEntityIcon(id, it) },
+                onDismiss = { pickingIconFor = null },
+            )
+        }
+    }
     androidx.activity.compose.BackHandler(enabled = editing) { editing = false }
     // Everything taken off: nothing left to arrange.
     LaunchedEffect(pinned.isEmpty()) { if (pinned.isEmpty() && settings?.pinned != null) editing = false }
@@ -187,16 +199,25 @@ fun HomeScreen(
     Box(
         Modifier
             .fillMaxSize()
-            // A long press in the empty space under the tiles arranges Home. Tiles and cards
-            // take their own long presses first; this sees only what lands past the last item.
+            // A long press in the empty space under or beside the tiles arranges Home. Tiles and
+            // cards take their own long presses first; gaps between tiles are handled in FavouritesGrid.
             .pointerInput(pinned.isNotEmpty()) {
                 if (pinned.isEmpty()) return@pointerInput
                 detectTapGestures(onLongPress = { at ->
+                    if (editing) return@detectTapGestures
                     val info = gridState.layoutInfo
                     val last = info.visibleItemsInfo.lastOrNull() ?: return@detectTapGestures
-                    if (last.index != info.totalItemsCount - 1) return@detectTapGestures
-                    val contentEnd = last.offset.y + last.size.height - info.viewportStartOffset
-                    if (at.y > contentEnd && !editing) {
+                    val belowLast = last.index == info.totalItemsCount - 1 &&
+                        at.y > last.offset.y + last.size.height - info.viewportStartOffset
+                    val fav = info.visibleItemsInfo.firstOrNull { it.key == FavouritesKey }
+                    val besideFav = fav != null && run {
+                        val top = fav.offset.y - info.viewportStartOffset
+                        val bottom = top + fav.size.height
+                        val left = fav.offset.x
+                        val right = left + fav.size.width
+                        at.y in top.toFloat()..bottom.toFloat() && (at.x < left || at.x > right)
+                    }
+                    if (belowLast || besideFav) {
                         haptics.press()
                         editing = true
                     }
@@ -264,7 +285,7 @@ fun HomeScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        "Drag to move, pull an edge to resize",
+                        "Tap for icon, drag to move, pull to resize",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.weight(1f),
@@ -297,6 +318,8 @@ fun HomeScreen(
                     onResize = vm::setTileSpan,
                     onRemove = { id -> order = order - id; vm.setPinned(order) },
                     removeLabel = { id -> "Remove ${entities[id]?.name ?: id}" },
+                    onTapTile = { id -> if (entities[id] != null) pickingIconFor = id },
+                    onEnterEdit = { editing = true },
                     addTile = { modifier ->
                         val interaction = remember { MutableInteractionSource() }
                         Surface(
@@ -326,6 +349,7 @@ fun HomeScreen(
                         minHeight = if (roomy) 112.dp else 92.dp,
                         liveLevel = vm.dragLevels[id],
                         layout = layout,
+                        customGlyph = settings?.entityIcons?.get(id),
                         modifier = modifier,
                     )
                 }

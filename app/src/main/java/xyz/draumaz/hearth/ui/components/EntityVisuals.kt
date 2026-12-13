@@ -3,35 +3,65 @@ package xyz.draumaz.hearth.ui.components
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.DirectionsRun
 import androidx.compose.material.icons.rounded.AcUnit
+import androidx.compose.material.icons.rounded.Air
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BatteryFull
+import androidx.compose.material.icons.rounded.Bathtub
+import androidx.compose.material.icons.rounded.Bed
+import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.rounded.Blinds
 import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.Chair
 import androidx.compose.material.icons.rounded.CleaningServices
 import androidx.compose.material.icons.rounded.Cloud
+import androidx.compose.material.icons.rounded.Coffee
+import androidx.compose.material.icons.rounded.Computer
+import androidx.compose.material.icons.rounded.Desk
 import androidx.compose.material.icons.rounded.DeviceThermostat
+import androidx.compose.material.icons.rounded.DirectionsCar
 import androidx.compose.material.icons.rounded.DoorFront
+import androidx.compose.material.icons.rounded.Doorbell
+import androidx.compose.material.icons.rounded.ElectricalServices
+import androidx.compose.material.icons.rounded.EmojiObjects
+import androidx.compose.material.icons.rounded.Fluorescent
 import androidx.compose.material.icons.rounded.Garage
+import androidx.compose.material.icons.rounded.Highlight
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material.icons.rounded.Kitchen
+import androidx.compose.material.icons.rounded.Light
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
+import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Outlet
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Pets
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.PowerSettingsNew
+import androidx.compose.material.icons.rounded.RocketLaunch
+import androidx.compose.material.icons.rounded.Router
 import androidx.compose.material.icons.rounded.Sensors
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Speaker
+import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Thermostat
+import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.ToggleOn
 import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material.icons.rounded.Toys
+import androidx.compose.material.icons.rounded.Tungsten
 import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material.icons.rounded.WaterDrop
+import androidx.compose.material.icons.rounded.WbIncandescent
 import androidx.compose.material.icons.rounded.WbSunny
+import androidx.compose.material.icons.rounded.Weekend
+import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material.icons.rounded.Window
+import androidx.compose.material.icons.rounded.Yard
 import androidx.compose.material3.ColorScheme
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
@@ -42,7 +72,89 @@ import xyz.draumaz.hearth.ha.EntityState
 import java.util.Locale
 import kotlin.math.roundToInt
 
-fun EntityState.icon(): ImageVector = when (domain) {
+/** A curated glyph the user can assign to an entity on Home (and its Quick Settings tile). */
+data class EntityGlyph(val key: String, val label: String, val icon: ImageVector, val category: String)
+
+val EntityGlyphs: List<EntityGlyph> = listOf(
+    // Lights & ambience
+    EntityGlyph("lightbulb", "Bulb", Icons.Rounded.Lightbulb, "Lights"),
+    EntityGlyph("ceiling", "Ceiling", Icons.Rounded.Light, "Lights"),
+    EntityGlyph("lamp", "Lamp", Icons.Rounded.EmojiObjects, "Lights"),
+    EntityGlyph("light_bar", "Light bar", Icons.Rounded.Fluorescent, "Lights"),
+    EntityGlyph("tungsten", "Spotlight", Icons.Rounded.Tungsten, "Lights"),
+    EntityGlyph("incandescent", "Filament", Icons.Rounded.WbIncandescent, "Lights"),
+    EntityGlyph("highlight", "Sconce", Icons.Rounded.Highlight, "Lights"),
+    EntityGlyph("sun", "Daylight", Icons.Rounded.WbSunny, "Lights"),
+    EntityGlyph("nightlight", "Nightlight", Icons.Rounded.Bedtime, "Lights"),
+    EntityGlyph("sparkles", "Ambience", Icons.Rounded.AutoAwesome, "Lights"),
+    EntityGlyph("flame", "Candle", Icons.Rounded.LocalFireDepartment, "Lights"),
+    // Power & switches
+    EntityGlyph("power", "Power", Icons.Rounded.PowerSettingsNew, "Power"),
+    EntityGlyph("outlet", "Outlet", Icons.Rounded.Outlet, "Power"),
+    EntityGlyph("plug", "Plug", Icons.Rounded.ElectricalServices, "Power"),
+    EntityGlyph("bolt", "Energy", Icons.Rounded.Bolt, "Power"),
+    EntityGlyph("toggle", "Switch", Icons.Rounded.ToggleOn, "Power"),
+    EntityGlyph("battery", "Battery", Icons.Rounded.BatteryFull, "Power"),
+    EntityGlyph("timer", "Timer", Icons.Rounded.Timer, "Power"),
+    // Climate & air
+    EntityGlyph("fan", "Fan", Icons.Rounded.Toys, "Climate"),
+    EntityGlyph("air", "Air", Icons.Rounded.Air, "Climate"),
+    EntityGlyph("ac", "Cooling", Icons.Rounded.AcUnit, "Climate"),
+    EntityGlyph("thermostat", "Thermostat", Icons.Rounded.Thermostat, "Climate"),
+    EntityGlyph("water", "Humidifier", Icons.Rounded.WaterDrop, "Climate"),
+    EntityGlyph("cloud", "Weather", Icons.Rounded.Cloud, "Climate"),
+    // Security & access
+    EntityGlyph("lock", "Lock", Icons.Rounded.Lock, "Security"),
+    EntityGlyph("lock_open", "Unlocked", Icons.Rounded.LockOpen, "Security"),
+    EntityGlyph("key", "Key", Icons.Rounded.Key, "Security"),
+    EntityGlyph("door", "Door", Icons.Rounded.DoorFront, "Security"),
+    EntityGlyph("doorbell", "Doorbell", Icons.Rounded.Doorbell, "Security"),
+    EntityGlyph("garage", "Garage", Icons.Rounded.Garage, "Security"),
+    EntityGlyph("window", "Window", Icons.Rounded.Window, "Security"),
+    EntityGlyph("blinds", "Blinds", Icons.Rounded.Blinds, "Security"),
+    EntityGlyph("shield", "Alarm", Icons.Rounded.Shield, "Security"),
+    EntityGlyph("camera", "Camera", Icons.Rounded.Videocam, "Security"),
+    EntityGlyph("motion", "Motion", Icons.AutoMirrored.Rounded.DirectionsRun, "Security"),
+    EntityGlyph("sensor", "Sensor", Icons.Rounded.Sensors, "Security"),
+    // Media & tech
+    EntityGlyph("tv", "TV", Icons.Rounded.Tv, "Media"),
+    EntityGlyph("speaker", "Speaker", Icons.Rounded.Speaker, "Media"),
+    EntityGlyph("music", "Music", Icons.Rounded.MusicNote, "Media"),
+    EntityGlyph("computer", "Computer", Icons.Rounded.Computer, "Media"),
+    EntityGlyph("router", "Router", Icons.Rounded.Router, "Media"),
+    EntityGlyph("wifi", "Wi-Fi", Icons.Rounded.Wifi, "Media"),
+    // Rooms & home
+    EntityGlyph("home", "Home", Icons.Rounded.Home, "Rooms"),
+    EntityGlyph("sofa", "Living room", Icons.Rounded.Weekend, "Rooms"),
+    EntityGlyph("chair", "Chair", Icons.Rounded.Chair, "Rooms"),
+    EntityGlyph("bed", "Bedroom", Icons.Rounded.Bed, "Rooms"),
+    EntityGlyph("desk", "Desk", Icons.Rounded.Desk, "Rooms"),
+    EntityGlyph("kitchen", "Kitchen", Icons.Rounded.Kitchen, "Rooms"),
+    EntityGlyph("coffee", "Coffee", Icons.Rounded.Coffee, "Rooms"),
+    EntityGlyph("bath", "Bathroom", Icons.Rounded.Bathtub, "Rooms"),
+    EntityGlyph("vacuum", "Vacuum", Icons.Rounded.CleaningServices, "Rooms"),
+    EntityGlyph("yard", "Garden", Icons.Rounded.Yard, "Rooms"),
+    EntityGlyph("car", "Car", Icons.Rounded.DirectionsCar, "Rooms"),
+    EntityGlyph("pets", "Pets", Icons.Rounded.Pets, "Rooms"),
+    EntityGlyph("person", "Person", Icons.Rounded.Person, "Rooms"),
+    // Actions
+    EntityGlyph("play", "Run", Icons.Rounded.PlayCircle, "Actions"),
+    EntityGlyph("touch", "Button", Icons.Rounded.TouchApp, "Actions"),
+    EntityGlyph("star", "Favourite", Icons.Rounded.Star, "Actions"),
+    EntityGlyph("rocket", "Boost", Icons.Rounded.RocketLaunch, "Actions"),
+)
+
+private val EntityGlyphByKey: Map<String, ImageVector> = EntityGlyphs.associate { it.key to it.icon }
+
+fun entityGlyphIcon(key: String): ImageVector? = EntityGlyphByKey[key]
+
+fun EntityState.icon(customGlyph: String? = null): ImageVector =
+    customGlyph?.let(::entityGlyphIcon) ?: defaultIcon()
+
+fun EntityState.icon(customGlyphs: Map<String, String>?): ImageVector =
+    icon(customGlyphs?.get(entityId))
+
+fun EntityState.defaultIcon(): ImageVector = when (domain) {
     "light" -> Icons.Rounded.Lightbulb
     "switch" -> if (deviceClass == "outlet") Icons.Rounded.Outlet else Icons.Rounded.PowerSettingsNew
     "input_boolean", "automation", "group" -> Icons.Rounded.ToggleOn

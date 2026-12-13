@@ -80,7 +80,7 @@ private fun WidgetButtonsCard(vm: HearthViewModel, s: Settings, entities: Map<St
         ids.forEach { id ->
             val e = entities[id]
             Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                e?.let { Icon(it.icon(), null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+                e?.let { Icon(it.icon(s.entityIcons), null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
                 Spacer(Modifier.width(12.dp))
                 Text(e?.name ?: id, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 IconButton(onClick = { haptics.tick(); vm.setWidgetEntities(ids - id) }) {
@@ -104,6 +104,7 @@ private fun WidgetButtonsCard(vm: HearthViewModel, s: Settings, entities: Map<St
             title = "Widget buttons",
             entities = entities.values.filter { watchable(it.entityId) && it.entityId !in hidden },
             selected = ids,
+            customIcons = s.entityIcons,
             onChange = { vm.setWidgetEntities(it) },
             onDismiss = { picking = false },
         )

@@ -128,7 +128,7 @@ private fun WatchButtonsCard(vm: HearthViewModel, s: Settings, entities: Map<Str
         ids.forEach { id ->
             val e = entities[id]
             Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                e?.let { Icon(it.icon(), null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+                e?.let { Icon(it.icon(s.entityIcons), null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
                 Spacer(Modifier.width(12.dp))
                 Text(e?.name ?: id, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 IconButton(onClick = { haptics.tick(); vm.setWatchEntities(ids - id) }) {
@@ -149,6 +149,7 @@ private fun WatchButtonsCard(vm: HearthViewModel, s: Settings, entities: Map<Str
             title = "Watch buttons",
             entities = entities.values.filter { watchable(it.entityId) && it.entityId !in hidden },
             selected = ids,
+            customIcons = s.entityIcons,
             onChange = { vm.setWatchEntities(it) },
             onDismiss = { picking = false },
         )
@@ -160,7 +161,14 @@ private fun WatchButtonsCard(vm: HearthViewModel, s: Settings, entities: Map<Str
  * tile (or the home screen widget) keeps them in the order they were picked.
  */
 @Composable
-internal fun EntityOrderPicker(title: String, entities: List<EntityState>, selected: List<String>, onChange: (List<String>) -> Unit, onDismiss: () -> Unit) {
+internal fun EntityOrderPicker(
+    title: String,
+    entities: List<EntityState>,
+    selected: List<String>,
+    onChange: (List<String>) -> Unit,
+    onDismiss: () -> Unit,
+    customIcons: Map<String, String> = emptyMap(),
+) {
     val haptics = rememberHaptics()
     var query by remember { mutableStateOf("") }
     var picked by remember { mutableStateOf(selected) }
@@ -189,7 +197,7 @@ internal fun EntityOrderPicker(title: String, entities: List<EntityState>, selec
                     ListItem(
                         headlineContent = { Text(e.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         supportingContent = { Text(e.entityId, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                        leadingContent = { Icon(e.icon(), null) },
+                        leadingContent = { Icon(e.icon(customIcons), null) },
                         trailingContent = { Checkbox(checked = on, onCheckedChange = null, enabled = !full) },
                         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                         modifier = Modifier

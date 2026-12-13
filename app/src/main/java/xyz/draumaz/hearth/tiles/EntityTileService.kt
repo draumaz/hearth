@@ -49,6 +49,8 @@ abstract class EntityTileService(private val slot: Int) : TileService() {
     private var listening: CoroutineScope? = null
     /** The entity this tile is bound to, as last seen while listening; main thread only. */
     private var boundId: String? = null
+    /** The custom icon glyph for [boundId], if any; main thread only. */
+    private var boundGlyph: String? = null
 
     override fun onStartListening() {
         super.onStartListening()
@@ -79,10 +81,15 @@ abstract class EntityTileService(private val slot: Int) : TileService() {
     private suspend fun mirror(id: String) {
         val release = app.ha.hold()
         try {
-            combine(app.ha.entities.map { it[id] }.distinctUntilChanged { a, b -> a === b }, app.ha.loaded) { e, loaded -> e to loaded }
-                .collect { (e, loaded) ->
+            combine(
+                app.ha.entities.map { it[id] }.distinctUntilChanged { a, b -> a === b },
+                app.ha.loaded,
+                app.settings.settings.map { it.entityIcons[id] }.distinctUntilChanged(),
+            ) { e, loaded, glyph -> Triple(e, loaded, glyph) }
+                .collect { (e, loaded, glyph) ->
+                    boundGlyph = glyph
                     when {
-                        e != null -> show(e)
+                        e != null -> show(e, glyph)
                         // Until states arrive, the tile keeps what it showed last time.
                         loaded -> show(Tile.STATE_UNAVAILABLE, id, "Not found")
                     }
@@ -92,13 +99,13 @@ abstract class EntityTileService(private val slot: Int) : TileService() {
         }
     }
 
-    private fun show(e: EntityState) {
+    private fun show(e: EntityState, glyph: String? = boundGlyph) {
         val unit = app.ha.config.value?.temperatureUnit ?: "°C"
         val tile = qsTile ?: return
         tile.label = e.name
         tile.subtitle = e.stateLabel(unit)
         tile.stateDescription = tile.subtitle
-        tile.icon = TileIcons.of(this, e.icon())
+        tile.icon = TileIcons.of(this, e.icon(glyph))
         tile.state = when {
             e.isUnavailable -> Tile.STATE_UNAVAILABLE
             e.isActive -> Tile.STATE_ACTIVE

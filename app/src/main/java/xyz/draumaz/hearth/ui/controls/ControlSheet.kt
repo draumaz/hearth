@@ -43,6 +43,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Pause
@@ -119,6 +120,8 @@ import xyz.draumaz.hearth.ui.HearthViewModel
 import xyz.draumaz.hearth.ui.components.BulbIcon
 import xyz.draumaz.hearth.ui.components.ExpressiveSprings
 import xyz.draumaz.hearth.ui.components.GlassBottomSheet
+import xyz.draumaz.hearth.ui.components.IconPickerGrid
+import xyz.draumaz.hearth.ui.components.defaultIcon
 import xyz.draumaz.hearth.ui.components.formatNumber
 import xyz.draumaz.hearth.ui.components.icon
 import xyz.draumaz.hearth.ui.components.lockSwing
@@ -201,21 +204,24 @@ private fun ControlContent(
     val settings by vm.settings.collectAsStateWithLifecycle()
     val config by vm.config.collectAsStateWithLifecycle()
     val entity = entities[entityId]
+    val customGlyph = settings?.entityIcons?.get(entityId)
     val tempUnit = config?.temperatureUnit ?: "°C"
     // A light's level while its slider is held, so the header's bulb warms with the finger.
     var liveLevel by remember(entityId) { mutableStateOf<Float?>(null) }
+    var pickingIcon by remember(entityId) { mutableStateOf(false) }
+    androidx.activity.compose.BackHandler(enabled = pickingIcon) { pickingIcon = false }
 
     val centred = minHeight != Dp.Unspecified
     Column(
         Modifier
             .fillMaxWidth()
-            // Inline in a list, the list scrolls it.
-            .then(if (scroll) Modifier.verticalScroll(rememberScrollState()) else Modifier)
+            // Inline in a list, the list scrolls it; while picking an icon the grid scrolls itself.
+            .then(if (scroll && !pickingIcon) Modifier.verticalScroll(rememberScrollState()) else Modifier)
             .then(if (centred) Modifier.heightIn(min = minHeight) else Modifier)
             .padding(horizontal = 24.dp)
             .then(modifier),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = if (centred) HeaderThenControls else Arrangement.Top,
+        verticalArrangement = if (centred && !pickingIcon) HeaderThenControls else Arrangement.Top,
     ) {
         if (entity == null) {
             Text("This device isn't available right now.", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(32.dp))
@@ -223,25 +229,52 @@ private fun ControlContent(
         }
         SheetHeader(
             entity = entity,
+            customGlyph = customGlyph,
             subtitle = listOfNotNull(registry.areaOf(entityId)?.name, entity.stateLabel(tempUnit)).joinToString(" · "),
             pinned = settings?.pinned?.contains(entityId) == true,
             onPin = { vm.togglePin(entityId) },
+            pickingIcon = pickingIcon,
+            onPickIcon = { pickingIcon = !pickingIcon },
             level = liveLevel ?: if (entity.state == "on") entity.brightness ?: (if (entity.optimistic) 0f else 1f) else 0f,
         )
-        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-            Spacer(Modifier.height(if (LocalCompactControls.current) 12.dp else 24.dp))
-            if (entity.state == "unavailable") {
-                Text("Home Assistant reports this device as unavailable.", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            } else when (entity.kind) {
-                EntityKind.Light -> LightControls(entity, vm, onLive = { liveLevel = it })
-                EntityKind.Fan -> FanControls(entity, vm)
-                EntityKind.Cover -> CoverControls(entity, vm)
-                EntityKind.Lock -> LockControls(entity, vm)
-                EntityKind.Climate -> ClimateControls(entity, vm, tempUnit)
-                EntityKind.Media -> MediaControls(entity, vm)
-                EntityKind.Toggle -> BigToggle(entity.state == "on", { vm.setOn(entity, it) }, entity.icon())
-                EntityKind.Activate -> ActivateControls(entity, vm)
-                EntityKind.Sensor, EntityKind.Camera -> SensorDetails(entity, tempUnit)
+        AnimatedContent(
+            targetState = pickingIcon,
+            transitionSpec = { fadeIn(ExpressiveSprings.defaultEffects()) togetherWith fadeOut(ExpressiveSprings.fastEffects()) },
+            label = "controlOrIcon",
+            modifier = Modifier.fillMaxWidth(),
+        ) { picking ->
+            if (picking) {
+                Column(Modifier.fillMaxWidth()) {
+                    Spacer(Modifier.height(12.dp))
+                    IconPickerGrid(
+                        defaultIcon = entity.defaultIcon(),
+                        selectedKey = customGlyph,
+                        onSelect = { glyph ->
+                            vm.setEntityIcon(entityId, glyph)
+                            pickingIcon = false
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(if (centred) (minHeight - 110.dp).coerceAtLeast(240.dp) else 340.dp),
+                    )
+                }
+            } else {
+                Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Spacer(Modifier.height(if (LocalCompactControls.current) 12.dp else 24.dp))
+                    if (entity.state == "unavailable") {
+                        Text("Home Assistant reports this device as unavailable.", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    } else when (entity.kind) {
+                        EntityKind.Light -> LightControls(entity, customGlyph, vm, onLive = { liveLevel = it })
+                        EntityKind.Fan -> FanControls(entity, customGlyph, vm)
+                        EntityKind.Cover -> CoverControls(entity, customGlyph, vm)
+                        EntityKind.Lock -> LockControls(entity, customGlyph, vm)
+                        EntityKind.Climate -> ClimateControls(entity, vm, tempUnit)
+                        EntityKind.Media -> MediaControls(entity, customGlyph, vm)
+                        EntityKind.Toggle -> BigToggle(entity.state == "on", { vm.setOn(entity, it) }, entity.icon(customGlyph))
+                        EntityKind.Activate -> ActivateControls(entity, vm)
+                        EntityKind.Sensor, EntityKind.Camera -> SensorDetails(entity, tempUnit)
+                    }
+                }
             }
         }
     }
@@ -269,7 +302,16 @@ private val HeaderThenControls = object : Arrangement.Vertical {
 private const val ControlsBias = 0.38f
 
 @Composable
-private fun SheetHeader(entity: EntityState, subtitle: String, pinned: Boolean, onPin: () -> Unit, level: Float) {
+private fun SheetHeader(
+    entity: EntityState,
+    customGlyph: String?,
+    subtitle: String,
+    pinned: Boolean,
+    onPin: () -> Unit,
+    pickingIcon: Boolean,
+    onPickIcon: () -> Unit,
+    level: Float,
+) {
     val colors = tileColors(entity, MaterialTheme.colorScheme, HearthTheme.dark)
     val badge by animateColorAsState(colors.badge, ExpressiveSprings.defaultEffects(), label = "hdrBadge")
     val onBadge by animateColorAsState(colors.onBadge, ExpressiveSprings.defaultEffects(), label = "hdrOnBadge")
@@ -281,12 +323,41 @@ private fun SheetHeader(entity: EntityState, subtitle: String, pinned: Boolean, 
     val scope = rememberCoroutineScope()
     val bulb by animateFloatAsState(level, ExpressiveSprings.fastEffects(), label = "hdrBulb")
     val swing = rememberLockSwing(entity)
+    val badgeInteraction = remember { MutableInteractionSource() }
+    val icon = entity.icon(customGlyph)
 
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(56.dp).morphBackground({ badge }, { shapes }, { morph }, { spin }), contentAlignment = Alignment.Center) {
-            when (entity.kind) {
-                EntityKind.Light -> BulbIcon(entity.icon(), level = { bulb }, ink = onBadge, modifier = Modifier.size(28.dp))
-                else -> Icon(entity.icon(), null, tint = onBadge, modifier = Modifier.size(28.dp).lockSwing(swing))
+        Box(
+            Modifier
+                .size(56.dp)
+                .pressScale(badgeInteraction, 0.9f)
+                .clickable(badgeInteraction, indication = null, role = Role.Button) {
+                    haptics.tap()
+                    onPickIcon()
+                }
+                .semantics { contentDescription = if (pickingIcon) "Close icon picker" else "Change icon" },
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(Modifier.matchParentSize().morphBackground({ badge }, { shapes }, { morph }, { spin }), contentAlignment = Alignment.Center) {
+                when (entity.kind) {
+                    EntityKind.Light -> BulbIcon(icon, level = { bulb }, ink = onBadge, modifier = Modifier.size(28.dp))
+                    else -> Icon(icon, null, tint = onBadge, modifier = Modifier.size(28.dp).lockSwing(swing))
+                }
+            }
+            Box(
+                Modifier
+                    .align(Alignment.BottomEnd)
+                    .size(20.dp)
+                    .clip(androidx.compose.foundation.shape.CircleShape)
+                    .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    if (pickingIcon) Icons.Rounded.Close else Icons.Rounded.Edit,
+                    null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(12.dp),
+                )
             }
         }
         Spacer(Modifier.width(16.dp))
@@ -318,9 +389,9 @@ private fun SheetHeader(entity: EntityState, subtitle: String, pinned: Boolean, 
 @Composable private fun sliderGapBelow() = if (LocalCompactControls.current) 18.dp else 24.dp
 
 @Composable
-private fun LightControls(e: EntityState, vm: HearthViewModel, onLive: (Float?) -> Unit) {
+private fun LightControls(e: EntityState, customGlyph: String?, vm: HearthViewModel, onLive: (Float?) -> Unit) {
     if (!e.supportsBrightness) {
-        BigToggle(e.state == "on", { vm.setOn(e, it) }, e.icon(), fill = tileColors(e, MaterialTheme.colorScheme, HearthTheme.dark).badge, glow = true)
+        BigToggle(e.state == "on", { vm.setOn(e, it) }, e.icon(customGlyph), fill = tileColors(e, MaterialTheme.colorScheme, HearthTheme.dark).badge, glow = true)
         return
     }
     val on = e.state == "on"
@@ -336,7 +407,7 @@ private fun LightControls(e: EntityState, vm: HearthViewModel, onLive: (Float?) 
         },
         fill = fill,
         track = MaterialTheme.colorScheme.surfaceContainerHighest,
-        icon = e.icon(),
+        icon = e.icon(customGlyph),
         iconTint = if (fill.luminanceSafe() > 0.5f) Color(0xFF1F1A17) else Color.White,
         bulb = true,
         description = "${e.name} brightness",
@@ -449,10 +520,10 @@ private fun ScallopToggle(on: Boolean, onSet: (Boolean) -> Unit, fill: Color = M
 }
 
 @Composable
-private fun FanControls(e: EntityState, vm: HearthViewModel) {
+private fun FanControls(e: EntityState, customGlyph: String?, vm: HearthViewModel) {
     val on = e.state == "on"
     if (!e.supportsFanSpeed) {
-        BigToggle(on, { vm.setOn(e, it) }, e.icon())
+        BigToggle(on, { vm.setOn(e, it) }, e.icon(customGlyph))
         return
     }
     val pct = if (on) e.percentage ?: 1f else 0f
@@ -461,7 +532,7 @@ private fun FanControls(e: EntityState, vm: HearthViewModel) {
         onValueChange = { v, final -> vm.setFanSpeed(e, v, final) },
         fill = MaterialTheme.colorScheme.primary,
         track = MaterialTheme.colorScheme.surfaceContainerHighest,
-        icon = e.icon(),
+        icon = e.icon(customGlyph),
         iconTint = MaterialTheme.colorScheme.onPrimary,
         description = "${e.name} speed",
     )
@@ -470,7 +541,7 @@ private fun FanControls(e: EntityState, vm: HearthViewModel) {
 }
 
 @Composable
-private fun CoverControls(e: EntityState, vm: HearthViewModel) {
+private fun CoverControls(e: EntityState, customGlyph: String?, vm: HearthViewModel) {
     val haptics = rememberHaptics()
     if (e.supportsPosition) {
         val pos = e.position ?: if (e.state == "open") 1f else 0f
@@ -479,7 +550,7 @@ private fun CoverControls(e: EntityState, vm: HearthViewModel) {
             onValueChange = { v, final -> if (final) vm.setCoverPosition(e, v, true) },
             fill = MaterialTheme.colorScheme.primary,
             track = MaterialTheme.colorScheme.surfaceContainerHighest,
-            icon = e.icon(),
+            icon = e.icon(customGlyph),
             iconTint = MaterialTheme.colorScheme.onPrimary,
             description = "${e.name} position",
         )
@@ -502,7 +573,7 @@ private fun CoverControls(e: EntityState, vm: HearthViewModel) {
 
 /** One big lock: a cookie when locked, a circle when not, with a full turn on every change. */
 @Composable
-private fun LockControls(e: EntityState, vm: HearthViewModel) {
+private fun LockControls(e: EntityState, customGlyph: String?, vm: HearthViewModel) {
     val haptics = rememberHaptics()
     val locked = e.state == "locked" || e.state == "locking"
     val scheme = MaterialTheme.colorScheme
@@ -528,7 +599,7 @@ private fun LockControls(e: EntityState, vm: HearthViewModel) {
             .morphBackground({ container }, { shapes }, { morph }, { turn }),
         contentAlignment = Alignment.Center,
     ) {
-        AnimatedContent(e.icon(), transitionSpec = { (scaleIn(ExpressiveSprings.fastSpatial(), 0.5f) + fadeIn()) togetherWith (scaleOut(ExpressiveSprings.fastSpatial(), 0.5f) + fadeOut()) }, label = "lockIcon") {
+        AnimatedContent(e.icon(customGlyph), transitionSpec = { (scaleIn(ExpressiveSprings.fastSpatial(), 0.5f) + fadeIn()) togetherWith (scaleOut(ExpressiveSprings.fastSpatial(), 0.5f) + fadeOut()) }, label = "lockIcon") {
             Icon(it, null, tint = content, modifier = Modifier.size(button * 0.42f).lockSwing(swing))
         }
     }
@@ -590,7 +661,7 @@ private fun ClimateControls(e: EntityState, vm: HearthViewModel, unit: String) {
 }
 
 @Composable
-private fun MediaControls(e: EntityState, vm: HearthViewModel) {
+private fun MediaControls(e: EntityState, customGlyph: String?, vm: HearthViewModel) {
     val haptics = rememberHaptics()
     val art by produceState<ImageBitmap?>(null, e.entityPicture) { value = e.entityPicture?.let { vm.picture(it, 720) } }
     val playing = e.state == "playing"
@@ -601,7 +672,7 @@ private fun MediaControls(e: EntityState, vm: HearthViewModel) {
     ) {
         Crossfade(art, animationSpec = ExpressiveSprings.defaultEffects(), label = "art") { bmp ->
             if (bmp != null) Image(bmp, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-            else Icon(e.icon(), null, Modifier.size(84.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            else Icon(e.icon(customGlyph), null, Modifier.size(84.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
     Spacer(Modifier.height(20.dp))
