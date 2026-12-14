@@ -224,7 +224,7 @@ private fun KestrelNavButton(
         Icon(icon, if (selected) null else label, Modifier.size(24.dp), tint = contentColor)
         if (selected) {
             Spacer(Modifier.width(8.dp))
-            Text(label, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = contentColor, maxLines = 1)
+            Text(label, style = MaterialTheme.typography.labelLargeEmphasized, color = contentColor, maxLines = 1)
         }
     }
 }

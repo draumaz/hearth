@@ -56,10 +56,13 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import xyz.draumaz.hearth.ha.ConnectionState
 import xyz.draumaz.hearth.ui.HearthViewModel
+import xyz.draumaz.hearth.ui.components.ExpressiveShapes
 import xyz.draumaz.hearth.ui.components.HearthMark
 import xyz.draumaz.hearth.ui.components.PaneSplit
 import xyz.draumaz.hearth.ui.components.Panes
 import xyz.draumaz.hearth.ui.components.ReadableGutter
+import xyz.draumaz.hearth.ui.components.ShapeBadgeBox
+import xyz.draumaz.hearth.ui.components.expressiveContainerPair
 import xyz.draumaz.hearth.ui.components.rememberHaptics
 import xyz.draumaz.hearth.ui.nicknamed
 
@@ -255,12 +258,12 @@ private const val AuthorUrl = "https://github.com/draumaz"
 
 @Composable
 internal fun SectionTitle(text: String) {
-    Text(text, style = MaterialTheme.typography.titleMediumEmphasized, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 8.dp, top = 16.dp))
+    Text(text, style = MaterialTheme.typography.labelLargeEmphasized, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 8.dp, top = 16.dp))
 }
 
 @Composable
 internal fun Card(content: @Composable () -> Unit) {
-    Surface(shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
+    Surface(shape = RoundedCornerShape(32.dp), color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(20.dp)) { content() }
     }
 }
@@ -273,14 +276,18 @@ internal fun SwitchRow(
     icon: (@Composable () -> Unit)? = null,
     onChange: (Boolean) -> Unit,
 ) {
-    Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
+    Surface(shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
         Row(
-            Modifier.clickable(role = Role.Switch) { onChange(!checked) }.padding(horizontal = 20.dp, vertical = 14.dp),
+            Modifier.clickable(role = Role.Switch) { onChange(!checked) }.padding(horizontal = 18.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (icon != null) { icon(); Spacer(Modifier.width(14.dp)) }
+            if (icon != null) {
+                val (bg, fg) = expressiveContainerPair(title)
+                ShapeBadgeBox(ExpressiveShapes.forKey(title), size = 40.dp, container = bg, contentColor = fg, content = icon)
+                Spacer(Modifier.width(14.dp))
+            }
             Column(Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.bodyLarge)
+                Text(title, style = MaterialTheme.typography.titleMediumEmphasized)
                 subtitle?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
             Switch(checked = checked, onCheckedChange = onChange)
