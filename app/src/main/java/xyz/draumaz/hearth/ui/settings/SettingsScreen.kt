@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.Code
+import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material3.AlertDialog
@@ -215,6 +216,12 @@ fun SettingsScreen(vm: HearthViewModel, listState: LazyListState, topPadding: Dp
                     Spacer(Modifier.width(ButtonDefaults.IconSpacing))
                     Text("Source on GitHub")
                 }
+                Spacer(Modifier.height(4.dp))
+                FilledTonalButton(onClick = { haptics.tap(); uriHandler.openUri(KofiUrl) }, shapes = ButtonDefaults.shapes()) {
+                    Icon(Icons.Rounded.Favorite, null, Modifier.size(ButtonDefaults.IconSize))
+                    Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+                    Text("Support on Ko-fi")
+                }
             }
         }
     }
@@ -255,6 +262,7 @@ fun SettingsScreen(vm: HearthViewModel, listState: LazyListState, topPadding: Dp
 
 private const val RepoUrl = "https://github.com/draumaz/hearth"
 private const val AuthorUrl = "https://github.com/draumaz"
+private const val KofiUrl = "https://ko-fi.com/draumaz"
 
 @Composable
 internal fun SectionTitle(text: String) {
