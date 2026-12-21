@@ -104,10 +104,16 @@ class HeldValue(initial: Float) {
  */
 /**
  * The height of a sheet's one big control (the light's slider, a switch's toggle, a lock's
- * button), shared so they all stand as tall as each other.
+ * button), shared so they all stand as tall as each other. Shrinks smoothly when
+ * [LocalMaxBigControlHeight] reports a short window (e.g. landscape or compact screens),
+ * accounting for any [extraHeight] of additional sections below the primary control.
  */
 @Composable
-fun bigControlHeight(): Dp = if (LocalCompactControls.current) 240.dp else 300.dp
+fun bigControlHeight(extraHeight: Dp = 0.dp): Dp {
+    val preferred = if (LocalCompactControls.current) 240.dp else 300.dp
+    val cap = LocalMaxBigControlHeight.current
+    return if (cap == Dp.Unspecified) preferred else (cap - extraHeight).coerceIn(120.dp, preferred)
+}
 
 @Composable
 fun PillSlider(

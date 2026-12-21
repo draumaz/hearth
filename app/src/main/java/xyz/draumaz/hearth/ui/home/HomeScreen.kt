@@ -45,6 +45,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Fullscreen
@@ -59,6 +60,7 @@ import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.Window
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.LocalContentColor
@@ -81,8 +83,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -196,39 +196,12 @@ fun HomeScreen(
     // In a pane on a wide window the tiles get more room each, and the pane wider margins, so
     // a couple of favourites read as a cosy panel rather than a few chips in a big space.
     val side = if (roomy) 24.dp else 20.dp
-    Box(
-        Modifier
-            .fillMaxSize()
-            // A long press in the empty space under or beside the tiles arranges Home. Tiles and
-            // cards take their own long presses first; gaps between tiles are handled in FavouritesGrid.
-            .pointerInput(pinned.isNotEmpty()) {
-                if (pinned.isEmpty()) return@pointerInput
-                detectTapGestures(onLongPress = { at ->
-                    if (editing) return@detectTapGestures
-                    val info = gridState.layoutInfo
-                    val last = info.visibleItemsInfo.lastOrNull() ?: return@detectTapGestures
-                    val belowLast = last.index == info.totalItemsCount - 1 &&
-                        at.y > last.offset.y + last.size.height - info.viewportStartOffset
-                    val fav = info.visibleItemsInfo.firstOrNull { it.key == FavouritesKey }
-                    val besideFav = fav != null && run {
-                        val top = fav.offset.y - info.viewportStartOffset
-                        val bottom = top + fav.size.height
-                        val left = fav.offset.x
-                        val right = left + fav.size.width
-                        at.y in top.toFloat()..bottom.toFloat() && (at.x < left || at.x > right)
-                    }
-                    if (belowLast || besideFav) {
-                        haptics.press()
-                        editing = true
-                    }
-                })
-            },
-    ) {
+    Box(Modifier.fillMaxSize()) {
     HomeBackdrop(gridState, entities["sun.sun"].takeIf { settings?.sunArc == true }, Modifier.matchParentSize())
     LazyVerticalGrid(
         columns = GridCells.Adaptive(minSize = if (roomy) 220.dp else 164.dp),
         state = gridState,
-        contentPadding = PaddingValues(start = side, end = if (roomy) 12.dp else side, top = topPadding + if (roomy) 20.dp else 12.dp, bottom = bottomPadding + 24.dp),
+        contentPadding = PaddingValues(start = side, end = if (roomy) 12.dp else side, top = topPadding + if (roomy) 20.dp else 12.dp, bottom = bottomPadding + 28.dp),
         horizontalArrangement = Arrangement.spacedBy(TileGap),
         verticalArrangement = Arrangement.spacedBy(TileGap),
         modifier = Modifier
@@ -244,11 +217,13 @@ fun HomeScreen(
         }
         if (hasCameras) {
             item(key = "cameras", span = { GridItemSpan(maxLineSpan) }) {
-                // Edge to edge on a phone; on a short, wide window (a phone on its side) it
-                // would be taller than the screen, so it keeps to a size that fits, centred.
+                // Edge to edge on a phone; capped vertically so wide-aspect screens (like a
+                // single-panel Duo) still leave comfortable room for the favourites above the nav
+                // pill, and width-capped on very short landscape windows so it stays proportional.
                 val window = LocalWindowInfo.current.containerSize
                 val density = LocalDensity.current
-                val fits = with(density) { window.height.toDp() * 0.62f * 1.6f }
+                val maxCardHeight = with(density) { window.height.toDp() * 0.38f }
+                val fits = maxCardHeight * 2.1f
                 val wide = with(density) { window.width.toDp() } > fits
                 val sheetAnchor = LocalSheetAnchor.current
                 // Under the other items, so the card's glow spreads behind the chips above it
@@ -266,16 +241,33 @@ fun HomeScreen(
                                     sheetAnchor.value = it.boundsInWindow().bottom
                                 }
                             },
+                        maxCardHeight = maxCardHeight,
                     )
                 }
             }
         }
         // No title over the tiles: they're simply what's pinned. Above them, set well apart from
-        // the camera, a quiet greeting for the time of day; while arranging, a bar in its place
-        // says so and offers the way out (as do Back and the long press that started it).
+        // the camera, a quiet greeting for the time of day with a wrench to arrange them; while
+        // arranging, a bar in its place says so and offers the way out (as does Back).
         if (!editing && order.isNotEmpty()) {
             item(key = "greeting", span = { GridItemSpan(maxLineSpan) }) {
-                Greeting(Modifier.padding(top = 22.dp, start = 6.dp, bottom = 2.dp).animateItem())
+                Row(
+                    Modifier.fillMaxWidth().padding(top = 14.dp, start = 6.dp).animateItem(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Greeting(Modifier.weight(1f))
+                    IconButton(
+                        onClick = { haptics.tap(); editing = true },
+                        shapes = IconButtonDefaults.shapes(),
+                    ) {
+                        Icon(
+                            Icons.Rounded.Build,
+                            contentDescription = "Arrange favourites",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
             }
         }
         if (editing) {
@@ -319,7 +311,6 @@ fun HomeScreen(
                     onRemove = { id -> order = order - id; vm.setPinned(order) },
                     removeLabel = { id -> "Remove ${entities[id]?.name ?: id}" },
                     onTapTile = { id -> if (entities[id] != null) pickingIconFor = id },
-                    onEnterEdit = { editing = true },
                     addTile = { modifier ->
                         val interaction = remember { MutableInteractionSource() }
                         Surface(
@@ -409,7 +400,14 @@ fun rememberHomeCameras(vm: HearthViewModel): List<xyz.draumaz.hearth.ha.EntityS
  * beside the favourites on a wide window.
  */
 @Composable
-fun HomeCameras(vm: HearthViewModel, expandedCamera: String?, onExpandCamera: (String) -> Unit, modifier: Modifier = Modifier, fill: Boolean = false) {
+fun HomeCameras(
+    vm: HearthViewModel,
+    expandedCamera: String?,
+    onExpandCamera: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    fill: Boolean = false,
+    maxCardHeight: androidx.compose.ui.unit.Dp = androidx.compose.ui.unit.Dp.Unspecified,
+) {
     val entities by vm.entities.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
     val registry by vm.registry.collectAsStateWithLifecycle()
@@ -428,6 +426,7 @@ fun HomeCameras(vm: HearthViewModel, expandedCamera: String?, onExpandCamera: (S
             onLongPress = { cameraMenu = it },
             modifier = modifier,
             fill = fill,
+            maxCardHeight = maxCardHeight,
         )
     }
 

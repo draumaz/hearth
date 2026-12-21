@@ -1,3 +1,4 @@
 <resources>
-    <color name="hearth_window_dynamic">@android:color/system_surface_dark</color>
+    <!-- Matches the inked dynamic dark surface; the platform role is no longer what Compose draws. -->
+    <color name="hearth_window_dynamic">#FF0B0E13</color>
 </resources>

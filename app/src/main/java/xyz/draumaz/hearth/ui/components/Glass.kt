@@ -11,7 +11,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.BottomSheetDefaults
@@ -165,15 +167,21 @@ val LocalSheetAnchor = staticCompositionLocalOf<MutableState<Float?>?> { null }
 
 /**
  * A [ModalBottomSheet] in the nav pill's glass where [LocalSheetBackdrop] gives it a pane to
- * frost (see [SheetBackdrop]), and Material's solid sheet elsewhere. Every sheet is the same
- * height, its top [SheetGap] under the camera card ([LocalSheetAnchor]), fully open from the
- * start, so moving from one to the next never jumps: [content] gets a box that tall to fill
- * (it's also how the pane learns the sheet's sides), and scrolls or centres within it.
+ * frost (see [SheetBackdrop]), and Material's solid sheet elsewhere. By default every sheet is
+ * the same height, its top [SheetGap] under the camera card ([LocalSheetAnchor]), fully open
+ * from the start, so moving from one to the next never jumps: [content] gets a box that tall to
+ * fill (it's also how the pane learns the sheet's sides), and scrolls or centres within it.
+ *
+ * When [growToFit] is true, the anchor height is only a minimum: if [content] needs more vertical
+ * room than what's left under the camera card (e.g. a wide-aspect screen like a single-panel Duo
+ * where the camera card is tall, or a light with colour controls), the sheet grows up to the
+ * window's available height so the entire modal stays visible without clipping.
  */
 @Composable
 fun GlassBottomSheet(
     onDismissRequest: () -> Unit,
     sheetState: SheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    growToFit: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val backdrop = LocalSheetBackdrop.current?.takeIf { GlassSupported }
@@ -182,9 +190,18 @@ fun GlassBottomSheet(
     val density = LocalDensity.current
     val windowHeight = LocalWindowInfo.current.containerSize.height.toFloat()
     val anchor = LocalSheetAnchor.current?.value ?: (windowHeight * FallbackAnchor)
+    val statusBar = WindowInsets.statusBars.getTop(density)
     val navBar = WindowInsets.navigationBars.getBottom(density)
-    val contentHeight = with(density) {
+    val maxContentHeight = with(density) {
+        (windowHeight - statusBar - SheetGap.toPx() - SheetHandle.toPx() - navBar).coerceAtLeast(0f).toDp()
+    }
+    val anchorHeight = with(density) {
         (windowHeight - anchor - SheetGap.toPx() - SheetHandle.toPx() - navBar).coerceAtLeast(0f).toDp()
+    }
+    val sizeModifier = if (growToFit) {
+        Modifier.heightIn(min = anchorHeight.coerceAtMost(maxContentHeight), max = maxContentHeight)
+    } else {
+        Modifier.height(anchorHeight.coerceIn(MinListSheetHeight.coerceAtMost(maxContentHeight), maxContentHeight))
     }
     ModalBottomSheet(
         onDismissRequest = onDismissRequest,
@@ -192,15 +209,18 @@ fun GlassBottomSheet(
         containerColor = if (backdrop != null) glassContainer().copy(alpha = GlassDefaults.CardTint) else BottomSheetDefaults.ContainerColor,
         dragHandle = { Box(Modifier.sheetHandleFor(backdrop)) { BottomSheetDefaults.DragHandle() } },
     ) {
-        Box(Modifier.fillMaxWidth().height(contentHeight).sheetContentFor(backdrop)) { content() }
+        Box(Modifier.fillMaxWidth().then(sizeModifier).sheetContentFor(backdrop)) { content() }
     }
 }
 
-/** Between the camera card's bottom and a sheet's top. */
+/** Between the camera card's bottom (or status bar) and a sheet's top. */
 private val SheetGap = 16.dp
 
 /** Material's drag handle with its padding, above the content box. */
 private val SheetHandle = 48.dp
+
+/** Floor for fixed-height list sheets so they stay usable on short/landscape windows. */
+private val MinListSheetHeight = 280.dp
 
 /** Where the camera card ends on a phone, as a share of the window, until Home has measured it. */
 private const val FallbackAnchor = 0.42f

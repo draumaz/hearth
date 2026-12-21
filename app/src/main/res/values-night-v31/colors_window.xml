@@ -1,3 +1,4 @@
 <resources>
-    <color name="hearth_window_dynamic">@android:color/system_neutral1_900</color>
+    <!-- Matches the inked dynamic dark surface (neutral background in Theme.schemeFromSeed). -->
+    <color name="hearth_window_dynamic">#FF0B0E13</color>
 </resources>

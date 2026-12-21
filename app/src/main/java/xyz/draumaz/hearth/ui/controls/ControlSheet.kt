@@ -142,8 +142,14 @@ import xyz.draumaz.hearth.ui.theme.HearthTheme
  */
 internal val LocalCompactControls = staticCompositionLocalOf { false }
 
+/**
+ * Maximum height for a sheet's primary big control (slider, rocker, lock) when the window itself
+ * is too short to fit the default [bigControlHeight] alongside the header and companion controls.
+ */
+internal val LocalMaxBigControlHeight = staticCompositionLocalOf { Dp.Unspecified }
+
 /** About what the tallest full-size controls (a tall light slider + toggle) need below the handle. */
-private val FullControlsHeight = 500.dp
+private val FullControlsHeight = 520.dp
 
 /**
  * A device's controls for [entityId] in a bottom sheet, following its live state while open.
@@ -152,12 +158,27 @@ private val FullControlsHeight = 500.dp
  */
 @Composable
 fun ControlSheet(entityId: String, vm: HearthViewModel, onDismiss: () -> Unit) {
-    GlassBottomSheet(onDismissRequest = onDismiss) {
-        // Every sheet is the same height, so the controls sit centred in the room under the header,
-        // laid out compactly (as in the inline pane) when the full-size ones wouldn't fit.
-        BoxWithConstraints(Modifier.fillMaxSize()) {
-            CompositionLocalProvider(LocalCompactControls provides (maxHeight < FullControlsHeight)) {
-                ControlContent(entityId, vm, Modifier.padding(bottom = 24.dp).windowInsetsPadding(WindowInsets.navigationBars), minHeight = maxHeight)
+    GlassBottomSheet(onDismissRequest = onDismiss, growToFit = true) {
+        // Every sheet is at least as tall as the room under Home's camera card, and grows up to
+        // the window's height when the controls need more (wide-aspect screens like a single-panel
+        // Duo, or lights with colour controls). Compact controls are used when the anchor room or
+        // window is too short for full-size ones, and the big control scales down on very short
+        // windows so the entire modal stays visible regardless of device dimensions.
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val compact = minHeight < FullControlsHeight || maxHeight < FullControlsHeight
+            val overhead = if (compact) 184.dp else 216.dp
+            val maxBigControl = (maxHeight - overhead).coerceAtLeast(120.dp)
+            CompositionLocalProvider(
+                LocalCompactControls provides compact,
+                LocalMaxBigControlHeight provides maxBigControl,
+            ) {
+                ControlContent(
+                    entityId = entityId,
+                    vm = vm,
+                    modifier = Modifier.padding(bottom = 24.dp).windowInsetsPadding(WindowInsets.navigationBars),
+                    minHeight = minHeight,
+                    maxHeight = maxHeight,
+                )
             }
         }
     }
@@ -198,6 +219,8 @@ private fun ControlContent(
     scroll: Boolean = true,
     /** At least this tall, with the controls centred under the header; unspecified: as tall as they are. */
     minHeight: Dp = Dp.Unspecified,
+    /** Available height in the sheet, used to bound the inline icon picker on short windows. */
+    maxHeight: Dp = Dp.Unspecified,
 ) {
     val entities by vm.entities.collectAsStateWithLifecycle()
     val registry by vm.registry.collectAsStateWithLifecycle()
@@ -246,6 +269,8 @@ private fun ControlContent(
             if (picking) {
                 Column(Modifier.fillMaxWidth()) {
                     Spacer(Modifier.height(12.dp))
+                    val maxGrid = if (maxHeight != Dp.Unspecified) (maxHeight - 110.dp).coerceAtLeast(120.dp) else Dp.Infinity
+                    val gridHeight = if (centred) (minHeight - 110.dp).coerceIn(240.dp.coerceAtMost(maxGrid), maxGrid) else 340.dp
                     IconPickerGrid(
                         defaultIcon = entity.defaultIcon(),
                         selectedKey = customGlyph,
@@ -255,7 +280,7 @@ private fun ControlContent(
                         },
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(if (centred) (minHeight - 110.dp).coerceAtLeast(240.dp) else 340.dp),
+                            .height(gridHeight),
                     )
                 }
             } else {
@@ -399,6 +424,7 @@ private fun LightControls(e: EntityState, customGlyph: String?, vm: HearthViewMo
     val brightness = if (on) e.brightness ?: (if (e.optimistic) 0f else 1f) else 0f
     val fill = e.rgb?.let { Color(0xFF000000 or it.toLong()) } ?: MaterialTheme.colorScheme.primary
 
+    val extraHeight = (if (e.supportsColorTemp) 110.dp else 0.dp) + (if (e.supportsColor) 106.dp else 0.dp)
     PillSlider(
         value = brightness,
         onValueChange = { v, final ->
@@ -407,6 +433,7 @@ private fun LightControls(e: EntityState, customGlyph: String?, vm: HearthViewMo
         },
         fill = fill,
         track = MaterialTheme.colorScheme.surfaceContainerHighest,
+        height = bigControlHeight(extraHeight),
         icon = e.icon(customGlyph),
         iconTint = if (fill.luminanceSafe() > 0.5f) Color(0xFF1F1A17) else Color.White,
         bulb = true,
@@ -666,8 +693,11 @@ private fun MediaControls(e: EntityState, customGlyph: String?, vm: HearthViewMo
     val art by produceState<ImageBitmap?>(null, e.entityPicture) { value = e.entityPicture?.let { vm.picture(it, 720) } }
     val playing = e.state == "playing"
 
+    val preferredArt = if (LocalCompactControls.current) 160.dp else 240.dp
+    val maxBig = LocalMaxBigControlHeight.current
+    val artSize = if (maxBig == Dp.Unspecified) preferredArt else (maxBig - 60.dp).coerceIn(88.dp, preferredArt)
     Box(
-        Modifier.size(if (LocalCompactControls.current) 160.dp else 240.dp).clip(RoundedCornerShape(36.dp)).background(MaterialTheme.colorScheme.surfaceContainerHighest),
+        Modifier.size(artSize).clip(RoundedCornerShape(36.dp)).background(MaterialTheme.colorScheme.surfaceContainerHighest),
         contentAlignment = Alignment.Center,
     ) {
         Crossfade(art, animationSpec = ExpressiveSprings.defaultEffects(), label = "art") { bmp ->

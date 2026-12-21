@@ -1,5 +1,7 @@
 package xyz.draumaz.hearth.ui
 
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
@@ -169,6 +171,12 @@ class HearthViewModel(private val app: HearthApp) : ViewModel() {
     val dragLevels = androidx.compose.runtime.mutableStateMapOf<String, Float>()
     private val dragRelease = HashMap<String, Job>()
 
+    /**
+     * Each camera's last picture, kept across screen changes so returning to a card or opening
+     * full screen holds the previous frame until a fresh one arrives instead of flashing a spinner.
+     */
+    val cameraFrames = mutableStateMapOf<String, ImageBitmap>()
+
     private fun holdLevel(id: String, value: Float, final: Boolean) {
         dragRelease.remove(id)?.cancel()
         dragLevels[id] = value
@@ -330,6 +338,7 @@ class HearthViewModel(private val app: HearthApp) : ViewModel() {
     fun signOut() = viewModelScope.launch {
         ha.signOut()
         store.clear()
+        cameraFrames.clear()
     }
 
     fun parseQr(raw: String) = TokenQrParser.parse(raw)

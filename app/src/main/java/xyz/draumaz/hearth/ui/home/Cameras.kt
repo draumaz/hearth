@@ -77,6 +77,8 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import androidx.lifecycle.Lifecycle
@@ -128,6 +130,7 @@ fun CameraHero(
     onLongPress: (String) -> Unit,
     modifier: Modifier = Modifier,
     fill: Boolean = false,
+    maxCardHeight: Dp = Dp.Unspecified,
 ) {
     val pager = rememberPagerState { cameras.size }
     val haptics = rememberHaptics()
@@ -174,7 +177,16 @@ fun CameraHero(
             val camera = cameras[page]
             Box(
                 Modifier
-                    .then(if (fill) Modifier.fillMaxSize() else Modifier.fillMaxWidth().aspectRatio(16f / 10f))
+                    .then(
+                        if (fill) Modifier.fillMaxSize()
+                        else Modifier.fillMaxWidth().layout { measurable, constraints ->
+                            val w = constraints.maxWidth
+                            val natural = (w / (16f / 10f)).roundToInt()
+                            val h = if (maxCardHeight != Dp.Unspecified) natural.coerceAtMost(maxCardHeight.roundToPx()) else natural
+                            val placeable = measurable.measure(Constraints.fixed(w, h))
+                            layout(w, h) { placeable.place(0, 0) }
+                        }
+                    )
                     .graphicsLayer {
                         val off = (pager.currentPage - page + pager.currentPageOffsetFraction).absoluteValue.coerceIn(0f, 1f)
                         val s = lerp(1f, 0.9f, off)
@@ -259,7 +271,7 @@ private fun CameraCard(
     onTone: (FrameTone) -> Unit = {},
 ) {
     val resumed = rememberResumed()
-    var frame by remember(camera.entityId) { mutableStateOf<ImageBitmap?>(null) }
+    val frame = vm.cameraFrames[camera.entityId]
     // Measure each new picture off the main thread, for the glow behind the card.
     LaunchedEffect(frame) {
         val f = frame ?: return@LaunchedEffect
@@ -273,12 +285,20 @@ private fun CameraCard(
     LaunchedEffect(camera.entityId, live && resumed, refreshSec) {
         // A neighbouring page fetches one frame so it isn't blank when swiped to, then idles.
         if (!(live && resumed)) {
-            if (frame == null) vm.cameraSnapshot(camera.entityId, widthPx)?.let { frame = it }
+            if (vm.cameraFrames[camera.entityId] == null) {
+                vm.cameraSnapshot(camera.entityId, widthPx)?.let { vm.cameraFrames[camera.entityId] = it }
+            }
             return@LaunchedEffect
         }
         while (true) {
             val next = vm.cameraSnapshot(camera.entityId, widthPx)
-            if (next != null) { frame = next; failed = false; frames++ } else if (frame == null) failed = true
+            if (next != null) {
+                vm.cameraFrames[camera.entityId] = next
+                failed = false
+                frames++
+            } else if (vm.cameraFrames[camera.entityId] == null) {
+                failed = true
+            }
             delay(refreshSec * 1000L)
         }
     }
@@ -378,7 +398,7 @@ fun CameraFullscreen(
     modifier: Modifier = Modifier,
 ) {
     val resumed = rememberResumed()
-    var frame by remember { mutableStateOf<ImageBitmap?>(null) }
+    val frame = vm.cameraFrames[camera.entityId]
     var streaming by remember { mutableStateOf(true) }
     val widthPx = with(LocalDensity.current) { 1600.dp.roundToPx() }.coerceAtMost(1920)
     val haptics = rememberHaptics()
@@ -388,9 +408,11 @@ fun CameraFullscreen(
 
     LaunchedEffect(camera.entityId, resumed) {
         if (!resumed) return@LaunchedEffect
-        if (frame == null) vm.cameraSnapshot(camera.entityId, widthPx)?.let { frame = it }
+        if (vm.cameraFrames[camera.entityId] == null) {
+            vm.cameraSnapshot(camera.entityId, widthPx)?.let { vm.cameraFrames[camera.entityId] = it }
+        }
         try {
-            vm.cameraStream(camera.entityId, widthPx).collect { frame = it; streaming = true }
+            vm.cameraStream(camera.entityId, widthPx).collect { vm.cameraFrames[camera.entityId] = it; streaming = true }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
@@ -398,7 +420,7 @@ fun CameraFullscreen(
         }
         streaming = false
         while (true) {
-            vm.cameraSnapshot(camera.entityId, widthPx)?.let { frame = it }
+            vm.cameraSnapshot(camera.entityId, widthPx)?.let { vm.cameraFrames[camera.entityId] = it }
             delay(1000)
         }
     }

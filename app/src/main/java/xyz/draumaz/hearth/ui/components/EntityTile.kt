@@ -17,6 +17,7 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.horizontalDrag
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -70,6 +71,7 @@ import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
@@ -268,6 +270,8 @@ fun EntityTile(
     val currentEntity by rememberUpdatedState(entity)
     val currentLevel by rememberUpdatedState(level)
     val label = entity?.stateLabel(tempUnit) ?: "Not found"
+    val compactLabel = entity?.compactStateLabel(tempUnit) ?: label
+    val textMeasurer = rememberTextMeasurer()
 
     fun bump(degrees: Float, squeeze: Float) = scope.launch {
         launch { kick.animateTo(kick.value + degrees, ExpressiveSprings.jelly()) }
@@ -530,25 +534,32 @@ fun EntityTile(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
-                AnimatedContent(
-                    targetState = if (scrubbing) "${(scrubValue * 100).roundToInt()}%" else label,
-                    transitionSpec = {
-                        if (scrubbing) {
-                            fadeIn(tween(0)) togetherWith fadeOut(tween(0))
-                        } else {
-                            (slideInVertically(ExpressiveSprings.defaultSpatial()) { it / 2 } + fadeIn(ExpressiveSprings.defaultEffects())) togetherWith
-                                (slideOutVertically(ExpressiveSprings.defaultSpatial()) { -it / 2 } + fadeOut(ExpressiveSprings.fastEffects()))
-                        }
-                    },
-                    label = "tileState",
-                ) { text ->
-                    Text(
-                        text,
-                        style = if (scrubbing) MaterialTheme.typography.labelLargeEmphasized else MaterialTheme.typography.bodySmall,
-                        color = content.copy(alpha = 0.78f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                val stateStyle = MaterialTheme.typography.bodySmall
+                val fullWidth = remember(label, stateStyle, textMeasurer) {
+                    if (compactLabel == label) 0 else textMeasurer.measure(label, style = stateStyle, maxLines = 1).size.width
+                }
+                BoxWithConstraints(Modifier.fillMaxWidth()) {
+                    val shownLabel = if (compactLabel != label && fullWidth > constraints.maxWidth) compactLabel else label
+                    AnimatedContent(
+                        targetState = if (scrubbing) "${(scrubValue * 100).roundToInt()}%" else shownLabel,
+                        transitionSpec = {
+                            if (scrubbing) {
+                                fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+                            } else {
+                                (slideInVertically(ExpressiveSprings.defaultSpatial()) { it / 2 } + fadeIn(ExpressiveSprings.defaultEffects())) togetherWith
+                                    (slideOutVertically(ExpressiveSprings.defaultSpatial()) { -it / 2 } + fadeOut(ExpressiveSprings.fastEffects()))
+                            }
+                        },
+                        label = "tileState",
+                    ) { text ->
+                        Text(
+                            text,
+                            style = if (scrubbing) MaterialTheme.typography.labelLargeEmphasized else stateStyle,
+                            color = content.copy(alpha = 0.78f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
             }
         }

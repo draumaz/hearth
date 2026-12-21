@@ -221,6 +221,26 @@ fun EntityState.stateLabel(tempUnit: String = "°C"): String {
     }
 }
 
+/**
+ * Trimmed form of [stateLabel] for narrow tiles where the full label would truncate: drops
+ * redundant prefixes ("On · ", "Open · ", "Heating · ", "Playing · ") when a value follows.
+ */
+fun EntityState.compactStateLabel(tempUnit: String = "°C"): String {
+    if (state == "unavailable" || (state == "unknown" && kind != EntityKind.Activate)) return stateLabel(tempUnit)
+    return when (kind) {
+        EntityKind.Light -> if (state == "on") brightness?.let { "${(it * 100).roundToInt()}%" } ?: "On" else "Off"
+        EntityKind.Fan -> if (state == "on") percentage?.let { "${(it * 100).roundToInt()}%" } ?: "On" else "Off"
+        EntityKind.Cover -> if (state == "open") position?.let { if (it in 0.01f..0.99f) "${(it * 100).roundToInt()}%" else null } ?: "Open" else pretty(state)
+        EntityKind.Climate -> if (state == "off") "Off" else targetTemperature?.let { "${formatNumber(it)}°" } ?: stateLabel(tempUnit)
+        EntityKind.Media -> if (state == "playing" || state == "paused") mediaTitle ?: pretty(state) else pretty(state)
+        EntityKind.Sensor -> if (domain == "weather") {
+            val t = currentTemperature ?: attributes["temperature"]?.toString()?.toDoubleOrNull()
+            t?.let { "${formatNumber(it)}$tempUnit" } ?: pretty(state)
+        } else sensorValue(tempUnit)
+        else -> stateLabel(tempUnit)
+    }
+}
+
 fun EntityState.sensorValue(tempUnit: String = "°C"): String {
     val number = state.toDoubleOrNull()
     if (domain == "binary_sensor") {

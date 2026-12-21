@@ -92,7 +92,6 @@ fun FavouritesGrid(
     onRemove: (String) -> Unit,
     removeLabel: (String) -> String,
     onTapTile: ((String) -> Unit)? = null,
-    onEnterEdit: (() -> Unit)? = null,
     addTile: @Composable (Modifier) -> Unit,
     tile: @Composable (id: String, layout: TileLayout, modifier: Modifier) -> Unit,
 ) {
@@ -144,34 +143,21 @@ fun FavouritesGrid(
         val currentOrder by rememberUpdatedState(order)
         val currentCells by rememberUpdatedState(cells)
         val currentOnTapTile by rememberUpdatedState(onTapTile)
-        val currentOnEnterEdit by rememberUpdatedState(onEnterEdit)
 
         Box(
             Modifier
                 .fillMaxWidth()
                 .height(with(density) { height.toDp() })
                 .pointerInput(editing, columns) {
-                    if (editing) {
-                        detectTapGestures(onTap = { pos ->
-                            val tap = currentOnTapTile ?: return@detectTapGestures
-                            val hit = currentCells.entries.firstOrNull { (id, c) -> id != AddKey && rectOf(c).contains(pos.round()) }
-                            if (hit != null) {
-                                haptics.tap()
-                                tap(hit.key)
-                            }
-                        })
-                    } else {
-                        // A long press in any gap between tiles (or an empty cell) enters edit mode;
-                        // tiles take their own long presses to open controls.
-                        detectTapGestures(onLongPress = { pos ->
-                            val enter = currentOnEnterEdit ?: return@detectTapGestures
-                            val onTile = currentCells.values.any { rectOf(it).contains(pos.round()) }
-                            if (!onTile) {
-                                haptics.press()
-                                enter()
-                            }
-                        })
-                    }
+                    if (!editing) return@pointerInput
+                    detectTapGestures(onTap = { pos ->
+                        val tap = currentOnTapTile ?: return@detectTapGestures
+                        val hit = currentCells.entries.firstOrNull { (id, c) -> id != AddKey && rectOf(c).contains(pos.round()) }
+                        if (hit != null) {
+                            haptics.tap()
+                            tap(hit.key)
+                        }
+                    })
                 }
                 .pointerInput(editing, columns) {
                     if (!editing) return@pointerInput
