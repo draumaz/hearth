@@ -2,6 +2,7 @@ package xyz.draumaz.hearth.ui.home
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.core.graphics.scale
 import androidx.compose.animation.BoundsTransform
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.core.Animatable
@@ -698,7 +699,7 @@ private fun toneOf(frame: ImageBitmap): FrameTone? {
     if (b.config == android.graphics.Bitmap.Config.HARDWARE) b = b.copy(android.graphics.Bitmap.Config.ARGB_8888, false) ?: return null
     val w = 24
     val h = (24f * b.height / b.width.coerceAtLeast(1)).toInt().coerceIn(1, 48)
-    val small = android.graphics.Bitmap.createScaledBitmap(b, w, h, true)
+    val small = b.scale(w, h)
     val px = IntArray(w * h)
     small.getPixels(px, 0, w, 0, 0, w, h)
     if (small !== b) small.recycle()

@@ -2,8 +2,9 @@ package xyz.draumaz.hearth.ui.theme
 
 import android.app.Activity
 import android.content.Context
-import android.graphics.drawable.ColorDrawable
 import android.os.Build
+import androidx.core.content.edit
+import androidx.core.graphics.drawable.toDrawable
 import xyz.draumaz.hearth.R
 
 /**
@@ -35,9 +36,9 @@ object WindowPalette {
     fun update(activity: Activity, dynamic: Boolean) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
         val prefs = activity.getSharedPreferences(Prefs, Context.MODE_PRIVATE)
-        if (prefs.getBoolean(KeyDynamic, true) != dynamic) prefs.edit().putBoolean(KeyDynamic, dynamic).apply()
+        if (prefs.getBoolean(KeyDynamic, true) != dynamic) prefs.edit { putBoolean(KeyDynamic, dynamic) }
         activity.window.setBackgroundDrawable(
-            ColorDrawable(activity.getColor(if (dynamic) R.color.hearth_window_dynamic else R.color.hearth_window_warm))
+            activity.getColor(if (dynamic) R.color.hearth_window_dynamic else R.color.hearth_window_warm).toDrawable()
         )
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             activity.splashScreen.setSplashScreenTheme(if (dynamic) R.style.Theme_Hearth else R.style.Theme_Hearth_Warm)

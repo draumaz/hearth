@@ -271,7 +271,7 @@ private fun MainShell(vm: HearthViewModel, panel: Boolean) {
                 Box(
                     Modifier
                         .align(Alignment.BottomStart)
-                        .then(if (sideBySide) Modifier.width(split!!.start) else Modifier.fillMaxWidth()),
+                        .then(if (sideBySide) Modifier.width(split.start) else Modifier.fillMaxWidth()),
                     contentAlignment = Alignment.BottomCenter,
                 ) {
                     // The camera view is transparent: a snackbar would show through it, so it

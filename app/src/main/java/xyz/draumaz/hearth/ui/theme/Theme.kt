@@ -128,7 +128,6 @@ val GoogleSansFlex: FontFamily by lazy {
 
 private fun buildExpressiveTypography(): Typography {
     val t = Typography()
-    if (Build.VERSION.SDK_INT < 26) return t
     fun chunky(s: TextStyle, wdth: Int, rond: Int = 100, shift: Int = 100, tighten: Float = 0f): TextStyle {
         val sz = s.fontSize.value
         val opsz = if (sz >= 44f) 120 else sz.toInt().coerceIn(8, 144)

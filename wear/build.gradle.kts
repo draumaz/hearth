@@ -26,8 +26,8 @@ android {
         applicationId = "xyz.draumaz.hearth"
         minSdk = 30
         targetSdk = 37
-        versionCode = 2
-        versionName = "1.0.1"
+        versionCode = 3
+        versionName = "1.0.2"
     }
 
     signingConfigs {
