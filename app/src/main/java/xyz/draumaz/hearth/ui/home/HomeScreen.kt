@@ -248,44 +248,45 @@ fun HomeScreen(
         }
         // No title over the tiles: they're simply what's pinned. Above them, set well apart from
         // the camera, a quiet greeting for the time of day with a wrench to arrange them; while
-        // arranging, a bar in its place says so and offers the way out (as does Back).
-        if (!editing && order.isNotEmpty()) {
-            item(key = "greeting", span = { GridItemSpan(maxLineSpan) }) {
-                Row(
-                    Modifier.fillMaxWidth().padding(top = 14.dp, start = 6.dp).animateItem(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Greeting(Modifier.weight(1f))
-                    IconButton(
-                        onClick = { haptics.tap(); editing = true },
-                        shapes = IconButtonDefaults.shapes(),
+        // arranging, the same slot crossfades into the edit bar so the grid below never jumps.
+        if (order.isNotEmpty()) {
+            item(key = "homeHeader", span = { GridItemSpan(maxLineSpan) }) {
+                AnimatedContent(
+                    targetState = editing,
+                    transitionSpec = { fadeIn(ExpressiveSprings.defaultEffects()) togetherWith fadeOut(ExpressiveSprings.fastEffects()) },
+                    label = "homeHeader",
+                    modifier = Modifier.fillMaxWidth().padding(top = 14.dp, start = 6.dp).animateItem(),
+                ) { isEditing ->
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Icon(
-                            Icons.Rounded.Build,
-                            contentDescription = "Arrange favourites",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(20.dp),
-                        )
+                        if (isEditing) {
+                            Text(
+                                "Tap for icon, drag to move, pull to resize",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.weight(1f),
+                            )
+                            androidx.compose.material3.FilledTonalButton(
+                                onClick = { haptics.tap(); editing = false },
+                                shapes = androidx.compose.material3.ButtonDefaults.shapes(),
+                            ) { Text("Done") }
+                        } else {
+                            Greeting(Modifier.weight(1f))
+                            IconButton(
+                                onClick = { haptics.tap(); editing = true },
+                                shapes = IconButtonDefaults.shapes(),
+                            ) {
+                                Icon(
+                                    Icons.Rounded.Build,
+                                    contentDescription = "Arrange favourites",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                        }
                     }
-                }
-            }
-        }
-        if (editing) {
-            item(key = "editBar", span = { GridItemSpan(maxLineSpan) }) {
-                Row(
-                    Modifier.fillMaxWidth().padding(top = 14.dp, start = 6.dp).animateItem(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        "Tap for icon, drag to move, pull to resize",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.weight(1f),
-                    )
-                    androidx.compose.material3.FilledTonalButton(
-                        onClick = { haptics.tap(); editing = false },
-                        shapes = androidx.compose.material3.ButtonDefaults.shapes(),
-                    ) { Text("Done") }
                 }
             }
         }

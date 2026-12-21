@@ -36,7 +36,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -48,7 +47,9 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
@@ -57,7 +58,6 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.round
 import androidx.compose.ui.zIndex
-import kotlinx.coroutines.launch
 import xyz.draumaz.hearth.data.TileSpan
 import xyz.draumaz.hearth.ui.components.ExpressiveSprings
 import xyz.draumaz.hearth.ui.components.TileLayout
@@ -97,7 +97,6 @@ fun FavouritesGrid(
 ) {
     val density = LocalDensity.current
     val haptics = rememberHaptics()
-    val scope = rememberCoroutineScope()
     val gap = 14.dp
     val rowHeight = if (roomy) 112.dp else 92.dp
     val minColumn = if (roomy) 220.dp else 164.dp
@@ -105,12 +104,19 @@ fun FavouritesGrid(
     // A tile being moved (lifted stays set while it settles back into place after the drop).
     var dragging by remember { mutableStateOf<String?>(null) }
     var lifted by remember { mutableStateOf<String?>(null) }
-    var dragOffset by remember { mutableStateOf(Offset.Zero) }
+    var dragOrigin by remember { mutableStateOf(IntOffset.Zero) }
+    var dragDelta by remember { mutableStateOf(Offset.Zero) }
     // A tile being resized: its snapped size, and the frame's size under the finger.
     var resizing by remember { mutableStateOf<String?>(null) }
     var resizeSpan by remember { mutableStateOf(TileSpan.Default) }
     var resizeFrame by remember { mutableStateOf(IntSize.Zero) }
     var resizeStart by remember { mutableStateOf(IntSize.Zero) }
+    // Holds a freshly released resize span until DataStore emits the persisted value, avoiding a
+    // 1-2 frame snap-back flash.
+    val optimisticSpans = remember { androidx.compose.runtime.mutableStateMapOf<String, TileSpan>() }
+    LaunchedEffect(spans) {
+        optimisticSpans.entries.removeAll { (k, v) -> spans[k] == v }
+    }
     // Read by gestures, which outlive the composition they started in.
     val currentSpans by rememberUpdatedState(spans)
 
@@ -122,7 +128,7 @@ fun FavouritesGrid(
         val columns = baseColumns * 2
         val cellPx = (widthPx - gapPx * (columns - 1)).toFloat() / columns
 
-        fun spanOf(id: String) = if (id == resizing) resizeSpan else currentSpans[id] ?: TileSpan.Default
+        fun spanOf(id: String) = if (id == resizing) resizeSpan else optimisticSpans[id] ?: currentSpans[id] ?: TileSpan.Default
         fun rectOf(c: TileCell): IntRect {
             val left = (c.x * (cellPx + gapPx)).roundToInt()
             val top = c.y * (rowPx + gapPx)
@@ -165,46 +171,53 @@ fun FavouritesGrid(
                     // The tile last swapped with: not swapped back until the finger leaves it,
                     // or tiles of different sizes would trade places on every move.
                     var lastSwap: String? = null
+                    var lastSwapAt = 0L
                     detectDragGesturesAfterLongPress(
                         onDragStart = { pos ->
                             val hit = currentCells.entries.firstOrNull { (id, c) -> id != AddKey && rectOf(c).contains(pos.round()) }
                             if (hit != null) {
                                 working = currentOrder
                                 dragging = hit.key; lifted = hit.key
-                                dragOffset = Offset.Zero
+                                dragOrigin = rectOf(hit.value).topLeft
+                                dragDelta = Offset.Zero
                                 lastSwap = null
+                                lastSwapAt = 0L
                                 haptics.press()
                             }
                         },
                         onDrag = { change, amount ->
                             val id = dragging ?: return@detectDragGesturesAfterLongPress
                             change.consume()
-                            dragOffset += amount
+                            dragDelta += amount
                             val layoutNow = pack(working)
                             val mine = rectOf(layoutNow.getValue(id))
-                            val center = mine.center.let { Offset(it.x + dragOffset.x, it.y + dragOffset.y) }
+                            val visualTopLeft = dragOrigin + dragDelta.round()
+                            val center = IntOffset(visualTopLeft.x + mine.width / 2, visualTopLeft.y + mine.height / 2)
+                            // Require the dragged center to enter a target's inner region so brushing
+                            // a 1px edge doesn't trigger rapid-fire swaps.
                             val over = layoutNow.entries.firstOrNull { (other, c) ->
-                                other != id && other != AddKey && rectOf(c).contains(center.round())
+                                if (other == id || other == AddKey) return@firstOrNull false
+                                val r = rectOf(c)
+                                val ix = (r.width * 0.12f).roundToInt()
+                                val iy = (r.height * 0.12f).roundToInt()
+                                center.x in (r.left + ix)..(r.right - ix) && center.y in (r.top + iy)..(r.bottom - iy)
                             }?.key
                             if (over == null || over != lastSwap) lastSwap = null
                             if (over == null || over == lastSwap) return@detectDragGesturesAfterLongPress
+                            if (change.uptimeMillis - lastSwapAt < 120L) return@detectDragGesturesAfterLongPress
                             val next = working.toMutableList().apply { add(indexOf(over), removeAt(indexOf(id))) }
-                            val moved = rectOf(pack(next).getValue(id))
-                            // The tile now packs somewhere else: keep it under the finger.
-                            dragOffset += Offset((mine.left - moved.left).toFloat(), (mine.top - moved.top).toFloat())
                             working = next
                             lastSwap = over
+                            lastSwapAt = change.uptimeMillis
                             onReorder(next)
                             haptics.tick()
                         },
                         onDragEnd = {
                             if (dragging != null) { onReorderDone(); haptics.confirm() }
                             dragging = null
-                            settle(scope, dragOffset, { dragOffset = it }) { lifted = null }
                         },
                         onDragCancel = {
                             dragging = null
-                            settle(scope, dragOffset, { dragOffset = it }) { lifted = null }
                         },
                     )
                 },
@@ -212,8 +225,15 @@ fun FavouritesGrid(
             cells.forEach { (id, cell) ->
                 key(id) {
                     val rect = rectOf(cell)
+                    val isDragging = dragging == id
                     val isLifted = lifted == id
-                    PlacedTile(rect, isLifted, { if (isLifted) dragOffset else Offset.Zero }) {
+                    PlacedTile(
+                        rect = rect,
+                        isDragging = isDragging,
+                        isLifted = isLifted || resizing == id,
+                        dragPos = { dragOrigin + dragDelta.round() },
+                        onSettled = { if (lifted == id && dragging != id) lifted = null },
+                    ) {
                         if (id == AddKey) {
                             addTile(Modifier.fillMaxSize())
                             return@PlacedTile
@@ -226,12 +246,17 @@ fun FavouritesGrid(
                         tile(id, layout, Modifier.fillMaxSize())
 
                         val showHandles = editing && !isLifted
+                        val handleAlpha by animateFloatAsState(
+                            if (showHandles) 1f else 0f,
+                            ExpressiveSprings.fastEffects(),
+                            label = "handleAlpha",
+                        )
                         val frameSize = { if (resizing == id) resizeFrame else IntSize(rect.width, rect.height) }
-                        if (showHandles) EditFrame(frameSize, Modifier.matchParentSize())
+                        if (handleAlpha > 0.01f) EditFrame(frameSize, { handleAlpha }, Modifier.matchParentSize())
                         AnimatedVisibility(
                             visible = showHandles && resizing != id,
-                            enter = scaleIn(ExpressiveSprings.bouncy()) + fadeIn(),
-                            exit = scaleOut(ExpressiveSprings.fastSpatial()) + fadeOut(),
+                            enter = scaleIn(ExpressiveSprings.defaultSpatial()) + fadeIn(ExpressiveSprings.fastEffects()),
+                            exit = scaleOut(ExpressiveSprings.fastSpatial()) + fadeOut(ExpressiveSprings.fastEffects()),
                             modifier = Modifier.align(Alignment.TopEnd).padding(6.dp),
                         ) {
                             FilledIconButton(
@@ -245,25 +270,32 @@ fun FavouritesGrid(
                                 ResizeHandle(
                                     axis = axis,
                                     frameSize = frameSize,
+                                    alpha = { handleAlpha },
                                     onStart = {
                                         resizing = id
-                                        resizeSpan = currentSpans[id] ?: TileSpan.Default
+                                        resizeSpan = spanOf(id)
                                         resizeStart = IntSize(rect.width, rect.height)
                                         resizeFrame = resizeStart
                                     },
                                     onDrag = { delta ->
                                         val start = resizeStart
+                                        val maxH = TileSpan.MaxHeight * (rowPx + gapPx) - gapPx
                                         val w = if (axis.x) (start.width + delta.x).roundToInt().coerceIn(cellPx.roundToInt(), widthPx) else start.width
-                                        val h = if (axis.y) (start.height + delta.y).roundToInt().coerceIn(rowPx, TileSpan.MaxHeight * (rowPx + gapPx)) else start.height
+                                        val h = if (axis.y) (start.height + delta.y).roundToInt().coerceIn(rowPx, maxH) else start.height
                                         resizeFrame = IntSize(w, h)
+                                        val exactW = (w + gapPx) / (cellPx + gapPx)
+                                        val exactH = (h + gapPx).toFloat() / (rowPx + gapPx)
                                         val span = TileSpan(
-                                            ((w + gapPx) / (cellPx + gapPx)).roundToInt().coerceIn(1, columns),
-                                            ((h + gapPx).toFloat() / (rowPx + gapPx)).roundToInt().coerceIn(1, TileSpan.MaxHeight),
+                                            snapWithHysteresis(exactW, resizeSpan.w, 1, columns),
+                                            snapWithHysteresis(exactH, resizeSpan.h, 1, TileSpan.MaxHeight),
                                         )
                                         if (span != resizeSpan) { resizeSpan = span; haptics.notch() }
                                     },
                                     onEnd = {
-                                        if (resizing == id) onResize(id, resizeSpan)
+                                        if (resizing == id) {
+                                            optimisticSpans[id] = resizeSpan
+                                            onResize(id, resizeSpan)
+                                        }
                                         resizing = null
                                         haptics.confirm()
                                     },
@@ -277,39 +309,53 @@ fun FavouritesGrid(
     }
 }
 
-/** Eases a dropped tile from where the finger let go into its slot, then lands it. */
-private fun settle(scope: kotlinx.coroutines.CoroutineScope, from: Offset, set: (Offset) -> Unit, done: () -> Unit) {
-    scope.launch {
-        val a = Animatable(from, Offset.VectorConverter)
-        a.animateTo(Offset.Zero, ExpressiveSprings.bouncy(Offset.VisibilityThreshold)) { set(value) }
-        done()
+/** Snaps [exact] to an integer cell count with deadband hysteresis so boundaries don't flicker. */
+private fun snapWithHysteresis(exact: Float, current: Int, min: Int, max: Int): Int {
+    val next = when {
+        exact >= current + 0.58f -> exact.roundToInt()
+        exact <= current - 0.58f -> exact.roundToInt()
+        else -> current
     }
+    return next.coerceIn(min, max)
 }
 
 /**
  * One tile at its packed [rect], springing there (and to its size) whenever the packing moves
- * it. A lifted tile is pinned to its slot plus the drag, so it stays under the finger. Position
- * and size are read in placement and layout only, so a spring costs no recomposition.
+ * it. While [isDragging], it tracks [dragPos] directly without chasing layout reorders; on drop
+ * it glides smoothly from where the finger let go into its final slot. Position and size are read
+ * in placement and layout only, so springs cost no recomposition.
  */
 @Composable
 private fun PlacedTile(
     rect: IntRect,
-    lifted: Boolean,
-    drag: () -> Offset,
+    isDragging: Boolean,
+    isLifted: Boolean,
+    dragPos: () -> IntOffset,
+    onSettled: () -> Unit,
     content: @Composable androidx.compose.foundation.layout.BoxScope.() -> Unit,
 ) {
     val pos = remember { Animatable(rect.topLeft, IntOffset.VectorConverter) }
     val size = remember { Animatable(rect.size, IntSize.VectorConverter) }
-    LaunchedEffect(rect.topLeft, lifted) {
-        if (lifted) pos.snapTo(rect.topLeft)
-        else pos.animateTo(rect.topLeft, ExpressiveSprings.bouncy(IntOffset.VisibilityThreshold))
+    var wasDragging by remember { mutableStateOf(false) }
+    val currentOnSettled by rememberUpdatedState(onSettled)
+    LaunchedEffect(rect.topLeft, isDragging) {
+        if (isDragging) {
+            wasDragging = true
+        } else {
+            if (wasDragging) {
+                pos.snapTo(dragPos())
+                wasDragging = false
+            }
+            pos.animateTo(rect.topLeft, ExpressiveSprings.defaultSpatial(IntOffset.VisibilityThreshold))
+            currentOnSettled()
+        }
     }
-    LaunchedEffect(rect.size) { size.animateTo(rect.size, ExpressiveSprings.bouncy(IntSize.VisibilityThreshold)) }
-    val lift by animateFloatAsState(if (lifted) 1.07f else 1f, ExpressiveSprings.fastSpatial(), label = "lift")
+    LaunchedEffect(rect.size) { size.animateTo(rect.size, ExpressiveSprings.defaultSpatial(IntSize.VisibilityThreshold)) }
+    val lift by animateFloatAsState(if (isDragging) 1.05f else 1f, ExpressiveSprings.fastSpatial(), label = "lift")
     Box(
         Modifier
-            .zIndex(if (lifted) 2f else 0f)
-            .offset { pos.value + drag().round() }
+            .zIndex(if (isLifted) 2f else 0f)
+            .offset { if (isDragging || wasDragging) dragPos() else pos.value }
             .layout { measurable, _ ->
                 val s = size.value
                 val w = s.width.coerceAtLeast(0); val h = s.height.coerceAtLeast(0)
@@ -318,7 +364,7 @@ private fun PlacedTile(
             }
             .graphicsLayer {
                 scaleX = lift; scaleY = lift
-                if (lifted) shadowElevation = 16f
+                if (isDragging) shadowElevation = 16f
             },
         content = content,
     )
@@ -326,14 +372,16 @@ private fun PlacedTile(
 
 /** A thin frame around a tile in edit mode, the size [frameSize] says (the finger's, mid-resize). */
 @Composable
-private fun EditFrame(frameSize: () -> IntSize, modifier: Modifier) {
-    val color = MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+private fun EditFrame(frameSize: () -> IntSize, alpha: () -> Float, modifier: Modifier) {
+    val color = MaterialTheme.colorScheme.primary
     Box(
         modifier.drawBehind {
+            val a = alpha() * 0.55f
+            if (a < 0.01f) return@drawBehind
             val out = FrameOutset.toPx()
             val s = frameSize()
             drawRoundRect(
-                color,
+                color.copy(alpha = a),
                 topLeft = Offset(-out, -out),
                 size = Size(s.width + out * 2, s.height + out * 2),
                 cornerRadius = CornerRadius(28.dp.toPx()),
@@ -347,13 +395,22 @@ private enum class HandleAxis(val x: Boolean, val y: Boolean) { Right(true, fals
 
 /**
  * A grip on the edit frame: a short bar on the right edge (width), on the bottom edge (height),
- * a dot at the corner (both). Its touch target is larger than it looks.
+ * a dot at the corner (both). Its touch target is larger than it looks. Drag deltas are measured
+ * in root coordinates so the moving handle offset and any grid reflow never feed back into the
+ * gesture.
  */
 @Composable
-private fun ResizeHandle(axis: HandleAxis, frameSize: () -> IntSize, onStart: () -> Unit, onDrag: (Offset) -> Unit, onEnd: () -> Unit) {
+private fun ResizeHandle(
+    axis: HandleAxis,
+    frameSize: () -> IntSize,
+    alpha: () -> Float,
+    onStart: () -> Unit,
+    onDrag: (Offset) -> Unit,
+    onEnd: () -> Unit,
+) {
     val scheme = MaterialTheme.colorScheme
     val touch = 40.dp
-    var total by remember { mutableStateOf(Offset.Zero) }
+    var coords by remember { mutableStateOf<LayoutCoordinates?>(null) }
     val start by rememberUpdatedState(onStart)
     val drag by rememberUpdatedState(onDrag)
     val end by rememberUpdatedState(onEnd)
@@ -369,10 +426,19 @@ private fun ResizeHandle(axis: HandleAxis, frameSize: () -> IntSize, onStart: ()
             }
             .size(touch)
             .zIndex(3f)
+            .onGloballyPositioned { coords = it }
             .pointerInput(axis) {
+                var startRoot = Offset.Zero
                 detectDragGestures(
-                    onDragStart = { total = Offset.Zero; start() },
-                    onDrag = { change, amount -> change.consume(); total += amount; drag(total) },
+                    onDragStart = { down ->
+                        startRoot = coords?.takeIf { it.isAttached }?.localToRoot(down) ?: Offset.Zero
+                        start()
+                    },
+                    onDrag = { change, _ ->
+                        change.consume()
+                        val c = coords?.takeIf { it.isAttached } ?: return@detectDragGestures
+                        drag(c.localToRoot(change.position) - startRoot)
+                    },
                     onDragEnd = { end() },
                     onDragCancel = { end() },
                 )
@@ -386,6 +452,7 @@ private fun ResizeHandle(axis: HandleAxis, frameSize: () -> IntSize, onStart: ()
         }
         Box(
             Modifier
+                .graphicsLayer { this.alpha = alpha() }
                 .size(w, h)
                 .border(2.dp, scheme.surface, CircleShape)
                 .background(scheme.primary, CircleShape),

@@ -256,10 +256,15 @@ fun EntityTile(
     }
     val spin by rememberSpin(spinSpeed, running = spinSpeed > 0f)
 
-    // Editing: tiles shiver, each slightly out of step, as home-screen icons do.
+    // Editing: tiles shiver gently, each slightly out of step, fading smoothly in and out.
     val wiggle = remember { mutableFloatStateOf(0f) }
     val wigglePhase = remember(entityId) { (entityId.hashCode() and 0xFF) / 40f }
-    if (editing) {
+    val wiggleStrength by animateFloatAsState(
+        if (editing) 1f else 0f,
+        ExpressiveSprings.defaultEffects(),
+        label = "wiggleStrength",
+    )
+    if (editing || wiggleStrength > 0.001f) {
         LaunchedEffect(Unit) {
             val start = androidx.compose.runtime.withFrameNanos { it }
             while (true) androidx.compose.runtime.withFrameNanos { wiggle.floatValue = (it - start) / 1e9f }
@@ -331,7 +336,11 @@ fun EntityTile(
             .graphicsLayer {
                 val s = pressScale * squish.value
                 scaleX = s; scaleY = s
-                if (editing) rotationZ = sin((wiggle.floatValue * 2.2f + wigglePhase) * 6.283f) * 1.6f
+                if (wiggleStrength > 0.001f) {
+                    // Cap corner displacement (~1.5dp) so wide tiles stay as calm as narrow ones.
+                    val maxDeg = (1.5.dp.toPx() / (size.width / 2f).coerceAtLeast(1f) * (180f / Math.PI.toFloat())).coerceAtMost(1.3f)
+                    rotationZ = sin((wiggle.floatValue * 1.9f + wigglePhase) * 6.283f) * maxDeg * wiggleStrength
+                }
                 alpha = if (unavailable) 0.55f else 1f
                 shape = tileShape(roundness.value, minHeight)
                 clip = true
