@@ -37,7 +37,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -46,7 +45,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import xyz.draumaz.hearth.tiles.EntityTileService
 import xyz.draumaz.hearth.ui.HearthViewModel
 import xyz.draumaz.hearth.ui.components.ExpressiveSprings
@@ -168,26 +166,18 @@ private fun TileDialog(
     onDismiss: () -> Unit,
     onOpenHearth: (String?) -> Unit,
 ) {
-    // One progress drives both the scrim and the card, read in graphicsLayer so the animation
-    // never recomposes the controls. Dismissal runs it backwards before finishing.
+    // One progress drives both the scrim and the card on the way in, read in graphicsLayer so
+    // the animation never recomposes the controls. Dismissal finishes immediately: delaying
+    // finish() for an exit animation kept this window swallowing touches meant for the app
+    // underneath.
     val progress = remember { Animatable(0f) }
-    var closing by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
     LaunchedEffect(Unit) {
         // Let SystemUI finish collapsing the shade first; entering under the still-open shade
         // made the card slide over Quick Settings and then jump onto the app behind it.
         delay(180)
         progress.animateTo(1f, ExpressiveSprings.defaultSpatial())
     }
-    val dismiss: () -> Unit = {
-        if (!closing) {
-            closing = true
-            scope.launch {
-                progress.animateTo(0f, ExpressiveSprings.fastSpatial())
-                onDismiss()
-            }
-        }
-    }
+    val dismiss: () -> Unit = onDismiss
     BackHandler { dismiss() }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
