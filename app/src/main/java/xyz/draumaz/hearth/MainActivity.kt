@@ -1,16 +1,12 @@
 package xyz.draumaz.hearth
 
-import android.content.ComponentName
 import android.content.Intent
-import android.os.Build
-import android.service.quicksettings.TileService
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import xyz.draumaz.hearth.tiles.EntityTileService
 import xyz.draumaz.hearth.ui.HearthRoot
 import xyz.draumaz.hearth.ui.components.ProvideHdr
 import xyz.draumaz.hearth.ui.HearthViewModel
@@ -49,21 +45,14 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * A device control or entity tile long-pressed in Quick Settings opens on its entity; a tile
-     * with no entity yet opens its picker.
+     * A device control, or an unbound tile tapped in Quick Settings, opens on its entity or
+     * picker here. A bound tile's long press goes to [TileDialogActivity] instead, over the app
+     * the user was in.
      */
     private fun handle(intent: Intent?) {
         intent ?: return
         intent.getStringExtra(EXTRA_ENTITY)?.let(vm::requestOpen)
         if (intent.hasExtra(EXTRA_TILE_SLOT)) vm.openTile(intent.getIntExtra(EXTRA_TILE_SLOT, 0))
-        if (intent.action == TileService.ACTION_QS_TILE_PREFERENCES) {
-            val component = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                intent.getParcelableExtra(Intent.EXTRA_COMPONENT_NAME, ComponentName::class.java)
-            } else {
-                @Suppress("DEPRECATION") intent.getParcelableExtra(Intent.EXTRA_COMPONENT_NAME)
-            }
-            EntityTileService.slotOf(component)?.let(vm::openTile)
-        }
     }
 
     companion object {

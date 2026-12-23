@@ -76,8 +76,10 @@ class HearthViewModel(private val app: HearthApp) : ViewModel() {
         val id = store.settings.first().qsTiles[slot]
         if (id == null) {
             _homeRequest.value = true
+            _openRequest.value = null
             _tilePick.value = slot
         } else {
+            _tilePick.value = null
             requestOpen(id)
         }
     }

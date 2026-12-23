@@ -42,7 +42,8 @@ import java.util.concurrent.atomic.AtomicBoolean
  * a tap takes the app's optimistic path, so the tile flips at once. A lock's tile locks straight
  * away, even from the lock screen (locking only ever secures the door), but asks for the phone
  * to be unlocked before it unlocks, as its device control does. A long press reaches
- * [MainActivity] through `QS_TILE_PREFERENCES`, which opens the entity's controls.
+ * [TileDialogActivity] through `QS_TILE_PREFERENCES`, which shows the entity's controls in a
+ * dialog over whatever app is currently on screen.
  */
 abstract class EntityTileService(private val slot: Int) : TileService() {
     private val app get() = application as HearthApp

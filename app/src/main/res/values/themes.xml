@@ -14,4 +14,27 @@
         <item name="android:windowBackground">@color/hearth_window_warm</item>
         <item name="android:windowSplashScreenBackground" tools:targetApi="31">@color/hearth_window_warm</item>
     </style>
+
+    <!-- A Quick Settings tile's long-press: a transparent window whose Compose content draws the
+         scrim and card over whatever app is behind it. Deliberately not parented on Theme.Hearth,
+         so it inherits no splash screen (the inherited splash flashed over Quick Settings on a
+         repeat long-press); the background stays transparent so the app underneath shows through. -->
+    <style name="Theme.Hearth.Dialog" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowIsFloating">false</item>
+        <item name="android:backgroundDimEnabled">false</item>
+        <item name="android:windowDisablePreview">true</item>
+        <item name="android:windowSplashScreenBackground" tools:targetApi="31">@android:color/transparent</item>
+        <item name="android:windowSplashScreenAnimatedIcon" tools:targetApi="31">@drawable/splash_blank</item>
+        <item name="android:windowSplashScreenAnimationDuration" tools:targetApi="31">0</item>
+        <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
+        <item name="android:windowAnimationStyle">@style/HearthDialogAnimation</item>
+    </style>
+
+    <style name="HearthDialogAnimation" parent="@android:style/Animation">
+        <item name="android:windowEnterAnimation">@anim/hearth_dialog_none</item>
+        <item name="android:windowExitAnimation">@anim/hearth_dialog_none</item>
+    </style>
 </resources>

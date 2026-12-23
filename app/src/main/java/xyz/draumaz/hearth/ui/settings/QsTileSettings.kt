@@ -139,6 +139,14 @@ private fun PickerHeader(text: String) {
 /** Picks the entity Quick Settings tile [slot] switches; choosing one closes the sheet. */
 @Composable
 fun QsTilePicker(vm: HearthViewModel, slot: Int, onDismiss: () -> Unit) {
+    GlassBottomSheet(onDismissRequest = onDismiss) {
+        QsTilePickerContent(vm, slot, onDismiss)
+    }
+}
+
+/** The picker's body, usable inside a sheet or the tile dialog's own card. */
+@Composable
+internal fun QsTilePickerContent(vm: HearthViewModel, slot: Int, onDismiss: () -> Unit, navBarPadding: Boolean = true) {
     val haptics = rememberHaptics()
     val entities by vm.entities.collectAsStateWithLifecycle()
     val registry by vm.registry.collectAsStateWithLifecycle()
@@ -155,8 +163,12 @@ fun QsTilePicker(vm: HearthViewModel, slot: Int, onDismiss: () -> Unit) {
         fav.sortedBy { pinned.indexOf(it.entityId) } to
             rest.sortedWith(compareBy({ registry.areaOf(it.entityId)?.name ?: "~" }, { it.name.lowercase() }))
     }
-    GlassBottomSheet(onDismissRequest = onDismiss) {
-        Column(Modifier.fillMaxSize().padding(horizontal = 16.dp).navigationBarsPadding()) {
+    Column(
+        Modifier
+            .fillMaxSize()
+            .then(if (navBarPadding) Modifier.navigationBarsPadding() else Modifier)
+            .padding(horizontal = 16.dp),
+    ) {
             Text("Quick Settings tile $slot", style = MaterialTheme.typography.titleLargeEmphasized, modifier = Modifier.padding(horizontal = 8.dp))
             OutlinedTextField(
                 value = query,
@@ -213,5 +225,4 @@ fun QsTilePicker(vm: HearthViewModel, slot: Int, onDismiss: () -> Unit) {
                 TextButton(onClick = onDismiss) { Text("Done") }
             }
         }
-    }
 }

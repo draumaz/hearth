@@ -212,7 +212,7 @@ fun ControlPane(entityId: String, vm: HearthViewModel, onClose: () -> Unit, modi
 }
 
 @Composable
-private fun ControlContent(
+internal fun ControlContent(
     entityId: String,
     vm: HearthViewModel,
     modifier: Modifier,

@@ -60,7 +60,7 @@ adb shell am start -n xyz.draumaz.hearth.debug/xyz.draumaz.hearth.MainActivity
   (`tiles/UnlockWatch`). The tap's work runs under `ha/KeepAlive` (an expedited
   job): SystemUI's binding doesn't lift the process out of cached, so once the shade closes it
   would be frozen mid-call. A kept session that's gone quiet is pinged when a tile holds it, so a
-  tap doesn't go down a socket that died while the process was frozen. A long press arrives as `QS_TILE_PREFERENCES` and opens the entity's controls.
+  tap doesn't go down a socket that died while the process was frozen. A long press arrives as `QS_TILE_PREFERENCES` and opens the entity's controls in a translucent dialog activity over the app the user was in, without bringing Hearth forward.
   Tile icons are the app's own `ImageVector`s, rendered to bitmaps (`TileIcons`).
 - `widgets/HomeWidgets` — home screen widgets, the phone's versions of the watch's two tiles
   (RemoteViews, no Glance). Controls (`ControlsWidget`): the watch's scallops and glyphs (copied

@@ -31,7 +31,19 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-            <!-- Long-pressing one of Hearth's Quick Settings tiles opens its entity here. -->
+        </activity>
+
+        <!-- Long-pressing one of Hearth's Quick Settings tiles opens its entity here. Its own
+             translucent task, so the dialog sits over whatever app is showing instead of
+             bringing Hearth forward; finishing returns to that app. -->
+        <activity
+            android:name=".TileDialogActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTask"
+            android:taskAffinity="${applicationId}.tiledialog"
+            android:theme="@style/Theme.Hearth.Dialog"
+            android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.service.quicksettings.action.QS_TILE_PREFERENCES" />
             </intent-filter>
