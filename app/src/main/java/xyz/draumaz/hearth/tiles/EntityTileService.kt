@@ -27,6 +27,7 @@ import kotlinx.coroutines.launch
 import xyz.draumaz.hearth.HearthApp
 import xyz.draumaz.hearth.MainActivity
 import xyz.draumaz.hearth.R
+import xyz.draumaz.hearth.ha.ConnectionState
 import xyz.draumaz.hearth.ha.EntityKind
 import xyz.draumaz.hearth.ha.EntityState
 import xyz.draumaz.hearth.ha.KeepAlive
@@ -90,20 +91,33 @@ abstract class EntityTileService(private val slot: Int) : TileService() {
         try {
             combine(
                 app.ha.entities.map { it[id] }.distinctUntilChanged { a, b -> a === b },
-                app.ha.loaded,
+                app.ha.connection.map { it is ConnectionState.Connected }.distinctUntilChanged(),
                 app.settings.settings.map { it.entityIcons[id] }.distinctUntilChanged(),
-            ) { e, loaded, glyph -> Triple(e, loaded, glyph) }
-                .collect { (e, loaded, glyph) ->
+            ) { entity, connected, glyph -> Triple(entity, connected, glyph) }
+                .collect { (entity, connected, glyph) ->
                     boundGlyph = glyph
+                    // The previous session's missing/unavailable state isn't authoritative.
+                    // Connected is published after each snapshot, unlike the process-wide loaded flag.
                     when {
-                        e != null -> show(e, glyph)
-                        // Until states arrive, the tile keeps what it showed last time.
-                        loaded -> show(Tile.STATE_UNAVAILABLE, id, "Not found")
+                        !connected && (entity == null || entity.isUnavailable) -> showSyncing()
+                        entity != null -> show(entity, glyph)
+                        id !in app.ha.entities.value -> show(Tile.STATE_UNAVAILABLE, id, "Not found")
                     }
                 }
         } finally {
             release()
         }
+    }
+
+    private fun showSyncing() {
+        // SystemUI drops clicks on an unavailable tile. Clear that stale flag on the
+        // first bind, even when the server hasn't sent any states to this process yet.
+        val tile = qsTile ?: return
+        if (tile.state == Tile.STATE_UNAVAILABLE) tile.state = Tile.STATE_INACTIVE
+        lastFace = null
+        tile.subtitle = "Syncing…"
+        tile.stateDescription = tile.subtitle
+        tile.updateTile()
     }
 
     private fun show(e: EntityState, glyph: String? = boundGlyph) {
@@ -159,8 +173,8 @@ abstract class EntityTileService(private val slot: Int) : TileService() {
 
     override fun onClick() {
         super.onClick()
-        // What the tile shows is what the tap means. Read now, it lets the call go out as soon as
-        // the session is authenticated, instead of waiting for every state in the house to load.
+        // Capture the rendered face before suspending. The SystemUI copy can outlive both
+        // the process and its binding, and a fresh tile defaults to inactive.
         val shown = when (qsTile?.state) {
             Tile.STATE_ACTIVE -> true
             Tile.STATE_INACTIVE -> false
@@ -174,7 +188,7 @@ abstract class EntityTileService(private val slot: Int) : TileService() {
             unlockThen { act(shown = null) }
             return
         }
-        act(shown)
+        act(shown, lastFace?.entityId.takeIf { app.ha.connection.value is ConnectionState.Connected })
     }
 
     /**
@@ -201,24 +215,21 @@ abstract class EntityTileService(private val slot: Int) : TileService() {
      * The app's scope, not the listening one: closing the shade mid-call shouldn't cancel it.
      * [KeepAlive] stops the process being frozen once the shade is gone and the call is still out.
      */
-    private fun act(shown: Boolean?) = app.appScope.launch {
+    private fun act(shown: Boolean?, liveId: String? = null) = app.appScope.launch {
         KeepAlive.during(app) {
             val id = app.settings.settings.first().qsTiles[slot]
             if (id == null || app.ha.credentials.value == null) {
                 openApp(Intent(this@EntityTileService, MainActivity::class.java).putExtra(MainActivity.EXTRA_TILE_SLOT, slot))
                 return@during
             }
-            // A lock is locked from what the tile shows (locking an already locked door does no
-            // harm), but only ever unlocked from its live state; a valve's tile doesn't show
-            // open/closed as on/off.
-            val target = shown?.not()?.takeIf { if (isLock(id)) !it else id.substringBefore('.') != "valve" }
+            val target = tileTarget(id, liveId, shown)
             // Tapped before the tile learned its binding: still unlock first, unless it's locking.
             if (isLock(id) && target == null && keyguardLocked()) {
                 unlockThen { app.appScope.launch { KeepAlive.during(app) { toggle(id, target = null) } } }
                 return@during
             }
             if (target != null) showGuess(id, target)
-            if (!toggle(id, target) && target != null) showFailure(id, !target)
+            if (!toggle(id, target)) showFailure(id, target?.not())
         }
     }
 
@@ -226,6 +237,12 @@ abstract class EntityTileService(private val slot: Int) : TileService() {
     private suspend fun toggle(id: String, target: Boolean?): Boolean {
         val release = app.ha.hold()
         try {
+            // Without a live face, let HA switch the actual device as soon as it accepts
+            // commands. A lost acknowledgement must never cause a second toggle.
+            if (target == null && canToggleDirectly(id)) {
+                if (!app.ha.awaitReady(ActionTimeoutMs)) return false
+                return app.ha.call("homeassistant", "toggle", listOf(id)).isSuccess
+            }
             val deadline = SystemClock.elapsedRealtime() + ActionTimeoutMs
             repeat(2) { attempt ->
                 val remaining = deadline - SystemClock.elapsedRealtime()
@@ -284,11 +301,11 @@ abstract class EntityTileService(private val slot: Int) : TileService() {
     }
 
     /** Puts the tile back after a call that never reached Home Assistant, saying so. */
-    private fun showFailure(id: String, was: Boolean) {
+    private fun showFailure(id: String, was: Boolean?) {
         if (id != boundId) return
         val tile = qsTile ?: return
         app.ha.entities.value[id]?.let(::show)
-        if (app.ha.entities.value[id] == null) tile.state = if (was) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
+        if (was != null && app.ha.entities.value[id] == null) tile.state = if (was) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
         tile.subtitle = "Couldn't connect"
         tile.stateDescription = tile.subtitle
         tile.updateTile()
@@ -333,6 +350,19 @@ abstract class EntityTileService(private val slot: Int) : TileService() {
         /** Asks the system to re-bind [slot]'s tile, so a new choice shows without opening the shade twice. */
         fun refresh(context: Context, slot: Int) = requestListeningState(context, component(context, slot))
     }
+}
+
+// A displayed unlocked door only ever means "lock", even if the display is stale.
+// The opposite direction always requires the existing live-state and keyguard checks.
+internal fun tileTarget(id: String, liveId: String?, shown: Boolean?): Boolean? = when {
+    id.startsWith("lock.") -> false.takeIf { shown == true }
+    id.startsWith("valve.") || id != liveId -> null
+    else -> shown?.not()
+}
+
+internal fun canToggleDirectly(id: String): Boolean = when (id.substringBefore('.')) {
+    "light", "switch", "input_boolean", "fan" -> true
+    else -> false
 }
 
 // The manifest needs one class per tile.
