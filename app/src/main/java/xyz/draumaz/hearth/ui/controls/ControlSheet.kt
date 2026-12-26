@@ -118,6 +118,9 @@ import xyz.draumaz.hearth.ha.EntityKind
 import xyz.draumaz.hearth.ha.EntityState
 import xyz.draumaz.hearth.ui.HearthViewModel
 import xyz.draumaz.hearth.ui.components.BulbIcon
+import xyz.draumaz.hearth.ui.components.DoorIcon
+import xyz.draumaz.hearth.ui.components.doorOpen
+import xyz.draumaz.hearth.ui.components.isDoor
 import xyz.draumaz.hearth.ui.components.ExpressiveSprings
 import xyz.draumaz.hearth.ui.components.GlassBottomSheet
 import xyz.draumaz.hearth.ui.components.IconPickerGrid
@@ -347,9 +350,9 @@ private fun SheetHeader(
     val starSpin = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
     val bulb by animateFloatAsState(level, ExpressiveSprings.fastEffects(), label = "hdrBulb")
-    val swing = rememberLockSwing(entity)
     val badgeInteraction = remember { MutableInteractionSource() }
     val icon = entity.icon(customGlyph)
+    val swing = rememberLockSwing(if (icon.isDoor) null else entity)
 
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Box(
@@ -364,8 +367,9 @@ private fun SheetHeader(
             contentAlignment = Alignment.Center,
         ) {
             Box(Modifier.matchParentSize().morphBackground({ badge }, { shapes }, { morph }, { spin }), contentAlignment = Alignment.Center) {
-                when (entity.kind) {
-                    EntityKind.Light -> BulbIcon(icon, level = { bulb }, ink = onBadge, modifier = Modifier.size(28.dp))
+                when {
+                    icon.isDoor -> DoorIcon(entity.doorOpen, onBadge, Modifier.size(28.dp))
+                    entity.kind == EntityKind.Light -> BulbIcon(icon, level = { bulb }, ink = onBadge, modifier = Modifier.size(28.dp))
                     else -> Icon(icon, null, tint = onBadge, modifier = Modifier.size(28.dp).lockSwing(swing))
                 }
             }
@@ -435,6 +439,7 @@ private fun LightControls(e: EntityState, customGlyph: String?, vm: HearthViewMo
         track = MaterialTheme.colorScheme.surfaceContainerHighest,
         height = bigControlHeight(extraHeight),
         icon = e.icon(customGlyph),
+        doorOpen = e.doorOpen,
         iconTint = if (fill.luminanceSafe() > 0.5f) Color(0xFF1F1A17) else Color.White,
         bulb = true,
         description = "${e.name} brightness",
@@ -560,6 +565,7 @@ private fun FanControls(e: EntityState, customGlyph: String?, vm: HearthViewMode
         fill = MaterialTheme.colorScheme.primary,
         track = MaterialTheme.colorScheme.surfaceContainerHighest,
         icon = e.icon(customGlyph),
+        doorOpen = e.doorOpen,
         iconTint = MaterialTheme.colorScheme.onPrimary,
         description = "${e.name} speed",
     )
@@ -578,6 +584,7 @@ private fun CoverControls(e: EntityState, customGlyph: String?, vm: HearthViewMo
             fill = MaterialTheme.colorScheme.primary,
             track = MaterialTheme.colorScheme.surfaceContainerHighest,
             icon = e.icon(customGlyph),
+            doorOpen = e.doorOpen,
             iconTint = MaterialTheme.colorScheme.onPrimary,
             description = "${e.name} position",
         )
@@ -606,19 +613,24 @@ private fun LockControls(e: EntityState, customGlyph: String?, vm: HearthViewMod
     val scheme = MaterialTheme.colorScheme
     val container by animateColorAsState(if (locked) scheme.primaryContainer else scheme.errorContainer, ExpressiveSprings.defaultEffects(), label = "lockC")
     val content by animateColorAsState(if (locked) scheme.onPrimaryContainer else scheme.onErrorContainer, ExpressiveSprings.defaultEffects(), label = "lockF")
-    val morph by animateFloatAsState(if (locked) 1f else 0f, ExpressiveSprings.bouncy(), label = "lockMorph")
-    val turn by animateFloatAsState(if (locked) 0f else 180f, ExpressiveSprings.jelly(), label = "lockTurn")
+    val icon = e.icon(customGlyph)
+    val morph by animateFloatAsState(
+        if (locked) 1f else 0f,
+        if (icon.isDoor) ExpressiveSprings.defaultSpatial() else ExpressiveSprings.bouncy(),
+        label = "lockMorph",
+    )
+    val turn by animateFloatAsState(if (locked || icon.isDoor) 0f else 180f, ExpressiveSprings.jelly(), label = "lockTurn")
     val shapes = remember { Morph(MaterialShapes.Circle, MaterialShapes.Cookie12Sided) }
     val interaction = remember { MutableInteractionSource() }
     val busy = e.state == "locking" || e.state == "unlocking"
-    val swing = rememberLockSwing(e)
+    val swing = rememberLockSwing(if (icon.isDoor) null else e)
     // The sheet's only control, as tall as a light's slider; the icon keeps well inside the
     // scallop's inner circle, clear of the lobes' valleys.
     val button = bigControlHeight()
     Box(
         Modifier
             .size(button)
-            .pressScale(interaction, 0.9f)
+            .then(if (icon.isDoor) Modifier else Modifier.pressScale(interaction, 0.9f))
             .clickable(interaction, indication = null, role = Role.Button, enabled = !busy) {
                 haptics.toggle(!locked)
                 vm.toggleLock(e)
@@ -626,8 +638,10 @@ private fun LockControls(e: EntityState, customGlyph: String?, vm: HearthViewMod
             .morphBackground({ container }, { shapes }, { morph }, { turn }),
         contentAlignment = Alignment.Center,
     ) {
-        AnimatedContent(e.icon(customGlyph), transitionSpec = { (scaleIn(ExpressiveSprings.fastSpatial(), 0.5f) + fadeIn()) togetherWith (scaleOut(ExpressiveSprings.fastSpatial(), 0.5f) + fadeOut()) }, label = "lockIcon") {
-            Icon(it, null, tint = content, modifier = Modifier.size(button * 0.42f).lockSwing(swing))
+        AnimatedContent(icon, transitionSpec = { (scaleIn(ExpressiveSprings.fastSpatial(), 0.5f) + fadeIn()) togetherWith (scaleOut(ExpressiveSprings.fastSpatial(), 0.5f) + fadeOut()) }, label = "lockIcon") {
+            val size = Modifier.size(button * 0.42f)
+            if (it.isDoor) DoorIcon(e.doorOpen, content, size)
+            else Icon(it, null, tint = content, modifier = size.lockSwing(swing))
         }
     }
     Spacer(Modifier.height(16.dp))
@@ -702,7 +716,12 @@ private fun MediaControls(e: EntityState, customGlyph: String?, vm: HearthViewMo
     ) {
         Crossfade(art, animationSpec = ExpressiveSprings.defaultEffects(), label = "art") { bmp ->
             if (bmp != null) Image(bmp, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-            else Icon(e.icon(customGlyph), null, Modifier.size(84.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            else {
+                val icon = e.icon(customGlyph)
+                val tint = MaterialTheme.colorScheme.onSurfaceVariant
+                if (icon.isDoor) DoorIcon(e.doorOpen, tint, Modifier.size(84.dp))
+                else Icon(icon, null, Modifier.size(84.dp), tint = tint)
+            }
         }
     }
     Spacer(Modifier.height(20.dp))
@@ -820,11 +839,15 @@ fun BigToggle(
     // +1: top pressed in (on); -1: bottom (off). Held, it leans part way toward the other side.
     val tilt by animateFloatAsState(
         when {
-            pressed -> if (on) 0.35f else -0.35f
+            pressed && !icon.isDoor -> if (on) 0.35f else -0.35f
             on -> 1f
             else -> -1f
         },
-        if (pressed) ExpressiveSprings.fastSpatial() else ExpressiveSprings.jelly(),
+        when {
+            icon.isDoor -> ExpressiveSprings.defaultSpatial()
+            pressed -> ExpressiveSprings.fastSpatial()
+            else -> ExpressiveSprings.jelly()
+        },
         label = "rocker",
     )
     val scheme = MaterialTheme.colorScheme
@@ -851,7 +874,7 @@ fun BigToggle(
             .background(track)
             .clickable(interaction, indication = null, role = Role.Switch) {
                 haptics.power(!on)
-                scope.launch { iconPop.snapTo(0.6f); iconPop.animateTo(1f, ExpressiveSprings.jelly()) }
+                if (!icon.isDoor) scope.launch { iconPop.snapTo(0.6f); iconPop.animateTo(1f, ExpressiveSprings.jelly()) }
                 onToggle(!on)
             }
             .padding(7.dp),
@@ -894,7 +917,8 @@ fun BigToggle(
                 },
             contentAlignment = Alignment.Center,
         ) {
-            Icon(icon, null, tint = iconTint, modifier = Modifier.size(44.dp).graphicsLayer { scaleX = iconPop.value; scaleY = iconPop.value })
+            if (icon.isDoor) DoorIcon(on, iconTint, Modifier.size(44.dp))
+            else Icon(icon, null, tint = iconTint, modifier = Modifier.size(44.dp).graphicsLayer { scaleX = iconPop.value; scaleY = iconPop.value })
         }
     }
     Spacer(Modifier.height(12.dp))

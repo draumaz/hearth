@@ -69,6 +69,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import xyz.draumaz.hearth.ui.components.BulbIcon
+import xyz.draumaz.hearth.ui.components.DoorIcon
+import xyz.draumaz.hearth.ui.components.isDoor
 import xyz.draumaz.hearth.ui.components.ExpressiveSprings
 import xyz.draumaz.hearth.ui.components.rememberHaptics
 
@@ -128,6 +130,7 @@ fun PillSlider(
     description: String = "",
     /** Draw [icon] as a light bulb that warms with the value. */
     bulb: Boolean = false,
+    doorOpen: Boolean = false,
 ) {
     val haptics = rememberHaptics()
     val scope = rememberCoroutineScope()
@@ -249,10 +252,13 @@ fun PillSlider(
         contentAlignment = Alignment.BottomCenter,
     ) {
         val iconModifier = Modifier.padding(bottom = 24.dp).size(32.dp)
-        if (icon != null && bulb) {
-            BulbIcon(icon, level = { shown }, ink = if (shown > 0.14f) iconTint else MaterialTheme.colorScheme.onSurfaceVariant, modifier = iconModifier)
-        } else if (icon != null) {
-            Icon(icon, null, tint = if (shown > 0.14f) iconTint else MaterialTheme.colorScheme.onSurfaceVariant, modifier = iconModifier)
+        if (icon != null) {
+            val tint = if (shown > 0.14f) iconTint else MaterialTheme.colorScheme.onSurfaceVariant
+            when {
+                icon.isDoor -> DoorIcon(doorOpen, tint, iconModifier)
+                bulb -> BulbIcon(icon, level = { shown }, ink = tint, modifier = iconModifier)
+                else -> Icon(icon, null, tint = tint, modifier = iconModifier)
+            }
         }
     }
 }

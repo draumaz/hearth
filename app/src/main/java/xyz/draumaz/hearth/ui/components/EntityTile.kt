@@ -193,6 +193,7 @@ fun EntityTile(
         label = "tileLevel",
     )
 
+    val glyph = entity?.icon(customGlyph) ?: Icons.Rounded.QuestionMark
     val squish = remember { Animatable(1f) }
     val kick = remember { Animatable(0f) }
     // How far a scrub has turned the badge, like a wheel under the finger (read in draw only).
@@ -205,7 +206,7 @@ fun EntityTile(
     val roundness = animateFloatAsState(
         when {
             scrubbing -> 0.5f
-            pressed -> 0.38f
+            pressed && !glyph.isDoor -> 0.38f
             active -> 0.7f
             else -> 1f
         },
@@ -216,7 +217,7 @@ fun EntityTile(
     val pressScale by animateFloatAsState(
         when {
             scrubbing -> 1.03f
-            pressed -> 0.94f
+            pressed && !glyph.isDoor -> 0.94f
             else -> 1f
         },
         ExpressiveSprings.fastSpatial(),
@@ -244,7 +245,7 @@ fun EntityTile(
         wasActive = active
     }
 
-    val swing = rememberLockSwing(entity)
+    val swing = rememberLockSwing(if (glyph.isDoor) null else entity)
 
     val spinSpeed = when {
         !active -> 0f
@@ -298,10 +299,13 @@ fun EntityTile(
         val e = currentEntity ?: return
         if (e.state == "unavailable") { haptics.reject(); bump(0f, 0.97f); return }
         if (onTap(e)) {
+            fun tapMotion(degrees: Float, squeeze: Float) {
+                if (!glyph.isDoor) bump(degrees, squeeze)
+            }
             when (e.kind) {
-                EntityKind.Activate -> { haptics.spin(); bump(360f, 0.9f) }
-                EntityKind.Media -> { haptics.tap(); bump(0f, 0.92f) }
-                else -> { haptics.power(!e.isActive); bump(if (e.isActive) -60f else 90f, 0.9f) }
+                EntityKind.Activate -> { haptics.spin(); tapMotion(360f, 0.9f) }
+                EntityKind.Media -> { haptics.tap(); tapMotion(0f, 0.92f) }
+                else -> { haptics.power(!e.isActive); tapMotion(if (e.isActive) -60f else 90f, 0.9f) }
             }
         } else {
             haptics.tap()
@@ -368,7 +372,7 @@ fun EntityTile(
             }
             .onPlaced { placed[0] = it }
             .then(
-                if (editing) Modifier else Modifier.pointerInput(canScrub) {
+                if (editing) Modifier else Modifier.pointerInput(canScrub, glyph.isDoor) {
                     awaitEachGesture {
                         val down = awaitFirstDown()
                         pressed = true
@@ -516,14 +520,16 @@ fun EntityTile(
                 contentAlignment = Alignment.Center,
             ) {
                 AnimatedContent(
-                    targetState = entity?.icon(customGlyph) ?: Icons.Rounded.QuestionMark,
+                    targetState = glyph,
                     transitionSpec = {
                         (fadeIn(ExpressiveSprings.fastEffects()) + androidx.compose.animation.scaleIn(ExpressiveSprings.fastSpatial(), 0.6f)) togetherWith
                             (fadeOut(ExpressiveSprings.fastEffects()) + androidx.compose.animation.scaleOut(ExpressiveSprings.fastSpatial(), 0.6f))
                     },
                     label = "tileIcon",
                 ) { icon ->
-                    if (entity?.kind == EntityKind.Light) {
+                    if (icon.isDoor) {
+                        DoorIcon(shown?.doorOpen == true, onBadge, Modifier.size(24.dp))
+                    } else if (entity?.kind == EntityKind.Light) {
                         BulbIcon(icon, level = { level }, ink = onBadge, modifier = Modifier.size(24.dp))
                     } else {
                         Icon(
