@@ -77,7 +77,7 @@ class PhoneDataListenerService : WearableListenerService() {
                     val asset = dataMap.getAsset(DataLayerPaths.KEY_CAMERA_ASSET)
                     scope.launch {
                         val bytes = asset?.let { a ->
-                            runCatching {
+                            relayResult {
                                 Wearable.getDataClient(appCtx).getFdForAsset(a).await()
                                     .inputStream.use { it.readBytes() }
                             }.getOrNull()

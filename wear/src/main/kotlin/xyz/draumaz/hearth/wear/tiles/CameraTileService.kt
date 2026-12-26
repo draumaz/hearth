@@ -20,6 +20,7 @@ import androidx.wear.tiles.RequestBuilders
 import androidx.wear.tiles.TileBuilders
 import androidx.wear.tiles.TileService
 import com.google.common.util.concurrent.ListenableFuture
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -119,6 +120,9 @@ class CameraTileService : TileService() {
                         .build()
 
                     completer.set(tile)
+                } catch (e: CancellationException) {
+                    completer.setCancelled()
+                    throw e
                 } catch (e: Exception) {
                     Log.w(TAG, "Failed to build camera tile", e)
                     completer.setException(e)
@@ -160,6 +164,7 @@ class CameraTileService : TileService() {
 
     private suspend fun requestFreshFrameFromPhone(): Boolean {
         val cfg = WearLocalStore.readConfig(applicationContext)
+        if (!cfg.isHaConfigured) return relay.isPhoneReachable()
         val cameraId = cfg.cameraEntityId ?: return relay.isPhoneReachable()
         return relay.requestCameraFrame(
             entityId = cameraId,
@@ -308,7 +313,7 @@ class CameraTileService : TileService() {
         val ageLabel = when {
             phoneOffline -> "Phone offline"
             meta?.error != null -> meta.error!!.take(20)
-            meta != null -> "${WearLocalStore.formatAge(meta.timestampEpochMs)} • ${config.cameraRefreshIntervalSec}s live"
+            meta != null -> WearLocalStore.formatAge(meta.timestampEpochMs)
             else -> "Tap Live"
         }
 

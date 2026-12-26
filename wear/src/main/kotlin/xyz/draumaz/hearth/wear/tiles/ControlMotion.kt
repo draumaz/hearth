@@ -30,6 +30,10 @@ internal data class ControlFace(val entityId: String, val glyph: String, val act
 }
 
 internal fun HaEntityConfig.face(state: HaEntityState?): ControlFace {
-    val active = if (isMomentary || state == null || state.isUnavailable) null else state.isOn
+    val active = when {
+        isMomentary || state == null || state.isUnavailable -> null
+        state.state == "opening" || state.state == "unlocking" -> true
+        else -> state.isOn
+    }
     return ControlFace(entityId, controlGlyph(active == true), active)
 }

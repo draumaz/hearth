@@ -6,6 +6,7 @@ import androidx.core.net.toUri
 import com.google.android.gms.wearable.CapabilityClient
 import com.google.android.gms.wearable.DataMapItem
 import com.google.android.gms.wearable.Wearable
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.tasks.await
 import kotlinx.serialization.encodeToString
 import xyz.draumaz.hearth.shared.CameraFrameMeta
@@ -30,12 +31,12 @@ class PhoneRelayClient(context: Context) {
     private val dataClient by lazy { Wearable.getDataClient(appContext) }
 
     suspend fun findPhoneNodeId(): String? {
-        return runCatching {
+        return relayResult {
             val capInfo = capabilityClient
                 .getCapability(DataLayerPaths.CAPABILITY_PHONE_RELAY, CapabilityClient.FILTER_REACHABLE)
                 .await()
             val best = capInfo.nodes.firstOrNull { it.isNearby } ?: capInfo.nodes.firstOrNull()
-            if (best != null) return@runCatching best.id
+            if (best != null) return@relayResult best.id
 
             val fallback = nodeClient.connectedNodes.await()
             (fallback.firstOrNull { it.isNearby } ?: fallback.firstOrNull())?.id
@@ -52,7 +53,7 @@ class PhoneRelayClient(context: Context) {
      * (useful on first launch or after reboot).
      */
     suspend fun hydrateFromDataClient() {
-        runCatching {
+        relayResult {
             val buffer = dataClient.getDataItems("wear://*${DataLayerPaths.DATA_CONFIG}".toUri()).await()
             buffer.use { items ->
                 for (item in items) {
@@ -64,7 +65,7 @@ class PhoneRelayClient(context: Context) {
                 }
             }
         }
-        runCatching {
+        relayResult {
             val buffer = dataClient.getDataItems("wear://*${DataLayerPaths.DATA_ENTITY_STATES}".toUri()).await()
             buffer.use { items ->
                 for (item in items) {
@@ -76,7 +77,7 @@ class PhoneRelayClient(context: Context) {
                 }
             }
         }
-        runCatching {
+        relayResult {
             val buffer = dataClient.getDataItems("wear://*${DataLayerPaths.DATA_CAMERA_FRAME}".toUri()).await()
             buffer.use { items ->
                 for (item in items) {
@@ -88,7 +89,7 @@ class PhoneRelayClient(context: Context) {
                     if (meta.timestampEpochMs < cachedTs) continue
                     val asset = dataMap.getAsset(DataLayerPaths.KEY_CAMERA_ASSET)
                     val bytes = asset?.let {
-                        runCatching {
+                        relayResult {
                             dataClient.getFdForAsset(it).await().inputStream.use { stream ->
                                 stream.readBytes()
                             }
@@ -128,7 +129,7 @@ class PhoneRelayClient(context: Context) {
 
     private suspend fun sendCommand(path: String, payload: ByteArray): Boolean {
         val nodeId = findPhoneNodeId() ?: return false
-        return runCatching {
+        return relayResult {
             messageClient.sendMessage(nodeId, path, payload).await()
             true
         }.getOrElse { e ->
@@ -140,4 +141,13 @@ class PhoneRelayClient(context: Context) {
     companion object {
         private const val TAG = "PhoneRelayClient"
     }
+}
+
+/** A cancelled screen must not continue hydrating or send the next command. */
+internal inline fun <T> relayResult(block: () -> T): Result<T> = try {
+    Result.success(block())
+} catch (e: CancellationException) {
+    throw e
+} catch (e: Exception) {
+    Result.failure(e)
 }

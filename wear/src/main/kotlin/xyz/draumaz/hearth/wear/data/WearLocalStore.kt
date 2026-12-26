@@ -89,9 +89,20 @@ object WearLocalStore {
         return runCatching { WatchJson.decodeFromString<WatchConfig>(raw) }.getOrDefault(WatchConfig())
     }
 
+    @Synchronized
     fun saveConfig(context: Context, config: WatchConfig) {
+        val previous = readConfig(context)
+        if (config.updatedAtEpochMs < previous.updatedAtEpochMs) return
         val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        prefs.edit { putString(KEY_CONFIG, WatchJson.encodeToString(config)) }
+        val resetCamera = (!config.isHaConfigured && previous.isHaConfigured) || config.cameraEntityId != previous.cameraEntityId
+        prefs.edit {
+            putString(KEY_CONFIG, WatchJson.encodeToString(config))
+            if (resetCamera) remove(KEY_CAMERA_META)
+        }
+        if (resetCamera) {
+            _cameraFlow.value = null
+            File(context.applicationContext.filesDir, CAMERA_FILE_NAME).delete()
+        }
         _configFlow.value = config
     }
 
@@ -202,10 +213,13 @@ object WearLocalStore {
     fun readCameraMeta(context: Context): CameraFrameMeta? {
         val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val raw = prefs.getString(KEY_CAMERA_META, null) ?: return null
+        val config = readConfig(context)
         return runCatching { WatchJson.decodeFromString<CameraFrameMeta>(raw) }.getOrNull()
+            ?.takeIf { config.acceptsFrame(it) }
     }
 
     fun readCameraBytes(context: Context): ByteArray? {
+        if (readCameraMeta(context) == null) return null
         val file = File(context.applicationContext.filesDir, CAMERA_FILE_NAME)
         return if (file.exists() && file.length() > 0L) {
             runCatching { file.readBytes() }.getOrNull()
@@ -214,19 +228,25 @@ object WearLocalStore {
         }
     }
 
+    @Synchronized
     fun saveCameraFrame(context: Context, meta: CameraFrameMeta, jpegBytes: ByteArray?) {
+        // A slow asset download can finish after a camera switch or a newer frame.
+        if (!readConfig(context).acceptsFrame(meta)) return
+        if ((readCameraMeta(context)?.timestampEpochMs ?: 0) > meta.timestampEpochMs) return
+        if ((jpegBytes == null || jpegBytes.isEmpty()) && meta.error == null) return
         val appCtx = context.applicationContext
         if (jpegBytes != null && jpegBytes.isNotEmpty()) {
             val tmpFile = File(appCtx.filesDir, "$CAMERA_FILE_NAME.tmp")
             val finalFile = File(appCtx.filesDir, CAMERA_FILE_NAME)
-            runCatching {
+            val saved = runCatching {
                 tmpFile.writeBytes(jpegBytes)
                 tmpFile.renameTo(finalFile)
-            }
+            }.getOrDefault(false)
+            if (!saved) return
         }
         val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         prefs.edit { putString(KEY_CAMERA_META, WatchJson.encodeToString(meta)) }
-        val effectiveBytes = jpegBytes ?: readCameraBytes(appCtx)
+        val effectiveBytes = jpegBytes?.takeIf { it.isNotEmpty() } ?: readCameraBytes(appCtx)
         _cameraFlow.value = CachedCameraFrame(meta, effectiveBytes)
     }
 
@@ -241,3 +261,6 @@ object WearLocalStore {
         }
     }
 }
+
+internal fun WatchConfig.acceptsFrame(meta: CameraFrameMeta): Boolean =
+    isHaConfigured && !cameraEntityId.isNullOrBlank() && cameraEntityId == meta.entityId

@@ -1,6 +1,5 @@
 package xyz.draumaz.hearth.wear.ui
 
-import android.graphics.BitmapFactory
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -9,10 +8,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -25,9 +22,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -36,6 +34,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.Text
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import xyz.draumaz.hearth.wear.data.WearLocalStore
@@ -53,7 +53,6 @@ class CameraLiveActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        WearLocalStore.ensureLoaded(applicationContext)
 
         setContent {
             MaterialTheme {
@@ -71,26 +70,32 @@ private fun CameraLiveScreen(
     lifecycle: Lifecycle,
     relay: PhoneRelayClient,
 ) {
+    val context = LocalContext.current
     val config by WearLocalStore.configFlow.collectAsStateWithLifecycle()
-    val cachedFrame by WearLocalStore.cameraFlow.collectAsStateWithLifecycle()
+    val frame by WearLocalStore.cameraFlow.collectAsStateWithLifecycle()
+    val cachedFrame = frame?.takeIf { config.isHaConfigured && it.meta.entityId == config.cameraEntityId }
     var phoneOffline by remember { mutableStateOf(false) }
     var nowTick by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var manualTrigger by remember { mutableLongStateOf(0L) }
 
-    // Ticker for smooth "Xs ago" display
-    LaunchedEffect(Unit) {
-        while (isActive) {
-            nowTick = System.currentTimeMillis()
-            delay(1000L)
+    LaunchedEffect(lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (isActive) {
+                nowTick = System.currentTimeMillis()
+                delay(1000L)
+            }
         }
     }
 
     // Active refresh loop bound to STARTED lifecycle state
-    LaunchedEffect(config.cameraEntityId, config.cameraRefreshIntervalSec, config.cameraQuality, manualTrigger) {
+    LaunchedEffect(config.isHaConfigured, config.cameraEntityId, config.cameraRefreshIntervalSec, config.cameraQuality, manualTrigger) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            relay.hydrateFromDataClient()
+            withContext(Dispatchers.IO) {
+                WearLocalStore.ensureLoaded(context)
+                relay.hydrateFromDataClient()
+            }
             val cameraId = config.cameraEntityId
-            if (cameraId.isNullOrBlank()) return@repeatOnLifecycle
+            if (!config.isHaConfigured || cameraId.isNullOrBlank()) return@repeatOnLifecycle
 
             val intervalMs = config.cameraRefreshIntervalSec.coerceIn(2, 60) * 1000L
             while (isActive) {
@@ -106,94 +111,54 @@ private fun CameraLiveScreen(
         }
     }
 
-    val bitmap = remember(cachedFrame?.meta?.timestampEpochMs, cachedFrame?.jpegBytes?.size) {
-        cachedFrame?.jpegBytes?.let { bytes ->
-            runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap() }.getOrNull()
-        }
+    val bitmap = rememberCameraImage(cachedFrame)
+    val error = when {
+        !config.isHaConfigured -> "Sign in to Hearth on your phone"
+        config.cameraEntityId == null -> "Choose a camera on your phone"
+        phoneOffline -> "Phone offline"
+        else -> cachedFrame?.meta?.error
     }
-
+    val age = cachedFrame?.meta?.timestampEpochMs
+    val fresh = age != null && nowTick - age < config.cameraRefreshIntervalSec.coerceIn(2, 60) * 2000L + 3000
     Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color.Black)
-            .clickable { manualTrigger++ },
+        Modifier.fillMaxSize().background(Color.Black).clickable(onClickLabel = "Refresh camera") { manualTrigger++ },
         contentAlignment = Alignment.Center,
     ) {
         if (bitmap != null) {
-            Image(
-                bitmap = bitmap,
-                contentDescription = config.cameraName,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-            )
+            Image(bitmap, config.cameraName, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         } else {
-            val msg = when {
-                !config.isHaConfigured -> "Sign in to Hearth\non your phone"
-                config.cameraEntityId == null -> "Pick a camera in\nHearth on your phone"
-                phoneOffline -> "Phone unreachable"
-                cachedFrame?.meta?.error != null -> cachedFrame?.meta?.error ?: "Camera error"
-                else -> "Loading camera\nvia phone..."
-            }
             Text(
-                text = msg,
-                color = Color(0xFFB0BEC5),
-                fontSize = 13.sp,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.padding(24.dp),
+                error ?: "Loading camera…", color = Color(0xFFF2E1DA),
+                style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center,
+                modifier = Modifier.padding(horizontal = 22.dp),
             )
         }
+        CameraBadge(
+            config.cameraName.ifBlank { "Camera" }, Color.White,
+            Modifier.align(Alignment.TopCenter).padding(top = 18.dp),
+        )
+        val status = when {
+            error != null && bitmap != null -> error
+            bitmap == null -> "Tap to refresh"
+            fresh -> "Live · ${config.cameraRefreshIntervalSec.coerceIn(2, 60)}s"
+            else -> WearLocalStore.formatAge(age ?: 0)
+        }
+        CameraBadge(
+            status,
+            if (fresh && error == null && bitmap != null) Color(0xFFB7D1A8) else Color(0xFFFFB590),
+            Modifier.align(Alignment.BottomCenter).padding(bottom = 18.dp),
+        )
+    }
+}
 
-        // Top camera name badge
-        Box(
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .padding(top = 14.dp)
-                .background(Color(0xAA000000), RoundedCornerShape(12.dp))
-                .padding(horizontal = 10.dp, vertical = 3.dp),
-        ) {
-            Text(
-                text = config.cameraName.ifBlank { "Camera" },
-                color = Color.White,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-            )
-        }
-
-        // Bottom live status badge
-        val ageText = remember(nowTick, cachedFrame?.meta?.timestampEpochMs, phoneOffline) {
-            val err = cachedFrame?.meta?.error
-            when {
-                phoneOffline -> "Phone offline"
-                err != null -> err.take(24)
-                cachedFrame != null -> "LIVE (${config.cameraRefreshIntervalSec}s) • ${WearLocalStore.formatAge(cachedFrame!!.meta.timestampEpochMs)}"
-                else -> "Requesting (${config.cameraRefreshIntervalSec}s)..."
-            }
-        }
-        Column(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(bottom = 14.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Box(
-                modifier = Modifier
-                    .background(Color(0xAA000000), RoundedCornerShape(10.dp))
-                    .padding(horizontal = 8.dp, vertical = 3.dp),
-            ) {
-                Text(
-                    text = ageText,
-                    color = if (phoneOffline || cachedFrame?.meta?.error != null) Color(0xFFFF8A80) else Color(0xFF81D4FA),
-                    fontSize = 10.sp,
-                    maxLines = 1,
-                )
-            }
-            Spacer(Modifier.height(2.dp))
-            Text(
-                text = "Tap to refresh",
-                color = Color(0xAAFFFFFF),
-                fontSize = 9.sp,
-            )
-        }
+@Composable
+private fun CameraBadge(text: String, tint: Color, modifier: Modifier) {
+    Box(modifier.fillMaxWidth(.56f), contentAlignment = Alignment.Center) {
+        Text(
+            text, color = tint, fontWeight = FontWeight.SemiBold, fontSize = 11.sp,
+            maxLines = 1, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.background(Color(0xC919110D), RoundedCornerShape(20.dp))
+                .padding(horizontal = 9.dp, vertical = 3.dp),
+        )
     }
 }
