@@ -27,9 +27,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
@@ -57,10 +62,7 @@ import androidx.wear.compose.material3.ButtonDefaults
 import androidx.wear.compose.material3.Icon
 import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.ScreenScaffold
-import androidx.wear.compose.material3.SurfaceTransformation
 import androidx.wear.compose.material3.Text
-import androidx.wear.compose.material3.lazy.rememberTransformationSpec
-import androidx.wear.compose.material3.lazy.transformedHeight
 import xyz.draumaz.hearth.shared.EntityStatesSnapshot
 import xyz.draumaz.hearth.shared.HaEntityConfig
 import xyz.draumaz.hearth.shared.HaEntityState
@@ -87,9 +89,13 @@ internal fun WearHome(
     onOpenCamera: () -> Unit,
     onRefresh: () -> Unit,
     onTap: (HaEntityConfig) -> Unit,
+    onLevel: (String, Int) -> Unit,
 ) {
     val list = rememberTransformingLazyColumnState()
-    val spec = rememberTransformationSpec()
+    var editing by remember { mutableStateOf<String?>(null) }
+    // Keep the decoded preview when the lazy list disposes the camera row.
+    val cached by WearLocalStore.cameraFlow.collectAsStateWithLifecycle()
+    val image = rememberCameraImage(cached?.takeIf { config.isHaConfigured && it.meta.entityId == config.cameraEntityId })
     val offline = phoneReachable == false
     val error = snapshot.error.takeIf { config.isHaConfigured && !offline }
     AppScaffold {
@@ -132,7 +138,7 @@ internal fun WearHome(
                 }
                 if (config.isHaConfigured && config.cameraEntityId != null) {
                     item(key = "camera") {
-                        CameraCard(config, Modifier.transformedHeight(this, spec), SurfaceTransformation(spec), onOpenCamera)
+                        CameraCard(config, image, onOpenCamera)
                     }
                 }
                 if (!config.isHaConfigured || config.selectedEntities.isEmpty()) {
@@ -152,17 +158,16 @@ internal fun WearHome(
                         val entity = config.selectedEntities[index]
                         ControlRow(
                             entity, snapshot.stateFor(entity.entityId), index,
-                            Modifier.transformedHeight(this, spec), SurfaceTransformation(spec),
                             enabled = !offline,
                             onClick = { onTap(entity) },
+                            onAdjust = { editing = entity.entityId },
                         )
                     }
                 }
                 item(key = "refresh") {
                     Button(
                         onClick = onRefresh, enabled = !refreshing,
-                        modifier = Modifier.fillMaxWidth(.76f).transformedHeight(this, spec),
-                        transformation = SurfaceTransformation(spec),
+                        modifier = Modifier.fillMaxWidth(.76f),
                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF482B1D), contentColor = Peach),
                         contentPadding = PaddingValues(horizontal = 6.dp),
                     ) {
@@ -173,20 +178,28 @@ internal fun WearHome(
                 }
             }
         }
+        val index = config.selectedEntities.indexOfFirst { it.entityId == editing }
+        val state = editing?.let(snapshot::stateFor)
+        if (index >= 0 && config.isHaConfigured && !offline && state?.levelPercent != null &&
+            config.selectedEntities[index].canRun(state)
+        ) {
+            LevelDialog(
+                config.selectedEntities[index], state, index, error,
+                onChange = { onLevel(state.entityId, it) }, onDismiss = { editing = null },
+            )
+        } else if (editing != null) {
+            LaunchedEffect(editing) { editing = null }
+        }
     }
 }
 
 @Composable
-private fun CameraCard(config: WatchConfig, modifier: Modifier, transformation: SurfaceTransformation, onClick: () -> Unit) {
-    val cached by WearLocalStore.cameraFlow.collectAsStateWithLifecycle()
-    val frame = cached?.takeIf { it.meta.entityId == config.cameraEntityId }
-    val image = rememberCameraImage(frame)
+private fun CameraCard(config: WatchConfig, image: ImageBitmap?, onClick: () -> Unit) {
     Button(
         onClick = onClick,
-        modifier = modifier.fillMaxWidth().height(66.dp),
+        modifier = Modifier.fillMaxWidth().height(66.dp),
         shape = RoundedCornerShape(24.dp),
         contentPadding = PaddingValues(0.dp),
-        transformation = transformation,
         colors = ButtonDefaults.buttonColors(containerColor = Surface),
     ) {
         Box(Modifier.fillMaxSize().clip(RoundedCornerShape(24.dp)).drawBehind {
@@ -221,7 +234,7 @@ private fun CameraCard(config: WatchConfig, modifier: Modifier, transformation: 
 @Composable
 private fun ControlRow(
     entity: HaEntityConfig, state: HaEntityState?, index: Int,
-    modifier: Modifier, transformation: SurfaceTransformation, enabled: Boolean, onClick: () -> Unit,
+    enabled: Boolean, onClick: () -> Unit, onAdjust: () -> Unit,
 ) {
     val face = entity.face(state)
     val active = face.active == true
@@ -236,11 +249,14 @@ private fun ControlRow(
     val scale by animateFloatAsState(if (pressed) .88f else 1f, spring(.54f, 520f), label = "Control press")
     Button(
         onClick = onClick,
+        onLongClick = onAdjust.takeIf { state?.levelPercent != null },
+        onLongClickLabel = state?.levelPercent?.let {
+            if (entity.domain == "fan") "Adjust speed" else "Adjust brightness"
+        },
         enabled = enabled && available,
         interactionSource = source,
-        modifier = modifier.fillMaxWidth().heightIn(min = 54.dp)
+        modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp)
             .graphicsLayer { alpha = if (available) 1f else .65f },
-        transformation = transformation,
         shape = RoundedCornerShape(if (active) 18.dp else 27.dp),
         colors = ButtonDefaults.buttonColors(
             containerColor = if (active) lerp(Color(0xFF141212), accent, .20f) else Surface,
@@ -275,9 +291,18 @@ private fun ControlRow(
 
 @Composable
 private fun ControlIcon(face: ControlFace, tint: Color) {
-    // The same platform vectors play in the tile renderer and in this ImageView.
+    // Most rows only need a vector. Create a platform animation host only after a state change.
+    val initial = remember(face.entityId, face.glyph) { face }
+    var changed by remember(face.entityId, face.glyph) { mutableStateOf(false) }
+    if (face.glyph + "_on" !in motionFrames || (!changed && face == initial)) {
+        val id = face.resource(null, tapped = false, allowMotion = false)
+        Icon(painterResource(motionFrames[id]?.still ?: controlGlyphs.getValue(face.glyph)), null,
+            Modifier.size(19.dp), tint = tint)
+        return
+    }
+    SideEffect { changed = true }
     AndroidView(
-        factory = { ImageView(it) },
+        factory = { ImageView(it).apply { tag = initial } },
         modifier = Modifier.size(19.dp),
         update = { view ->
             val previous = view.tag as? ControlFace

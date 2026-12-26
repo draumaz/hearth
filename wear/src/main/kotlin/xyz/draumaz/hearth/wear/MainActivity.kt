@@ -18,11 +18,13 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.wear.compose.material3.MaterialTheme
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import xyz.draumaz.hearth.shared.EntityActionRequest
+import xyz.draumaz.hearth.shared.LevelRequest
 import xyz.draumaz.hearth.wear.data.WearLocalStore
 import xyz.draumaz.hearth.wear.relay.PhoneRelayClient
 import xyz.draumaz.hearth.wear.ui.CameraLiveActivity
@@ -87,12 +89,34 @@ private fun HomeRoute(relay: PhoneRelayClient, onOpenCamera: () -> Unit) {
         }
     }
 
+    // Keep the sender alive across dialog dismissal so the last detent reaches the phone.
+    val levels = remember { mutableMapOf<String, Int>() }
+    val updates = remember { Channel<Unit>(Channel.CONFLATED) }
+    LaunchedEffect(relay) {
+        for (signal in updates) {
+            val batch = levels.toMap()
+            levels.clear()
+            for ((id, percent) in batch) {
+                if (!relay.sendLevel(LevelRequest(id, percent))) {
+                    phoneReachable = false
+                    levels.clear()
+                    break
+                }
+            }
+            delay(150)
+        }
+    }
+
     WearHome(
         config, snapshot, phoneReachable, refreshing,
         onOpenCamera = onOpenCamera,
         onRefresh = {
             WearHaptics.playToggle(context, turningOn = true, isMomentary = true)
             scope.launch { refresh(syncConfig = true) }
+        },
+        onLevel = { id, percent ->
+            levels[id] = percent
+            updates.trySend(Unit)
         },
         onTap = tap@{ entity ->
             val state = WearLocalStore.statesFlow.value.stateFor(entity.entityId)

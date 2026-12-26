@@ -14,6 +14,7 @@ import xyz.draumaz.hearth.shared.CameraFrameRequest
 import xyz.draumaz.hearth.shared.DataLayerPaths
 import xyz.draumaz.hearth.shared.EntityActionRequest
 import xyz.draumaz.hearth.shared.EntityStatesSnapshot
+import xyz.draumaz.hearth.shared.LevelRequest
 import xyz.draumaz.hearth.shared.WatchJson
 import xyz.draumaz.hearth.shared.WatchConfig
 import xyz.draumaz.hearth.wear.data.WearLocalStore
@@ -105,6 +106,9 @@ class PhoneRelayClient(context: Context) {
 
     suspend fun requestRefreshStates(): Boolean =
         sendCommand(DataLayerPaths.CMD_REFRESH_STATES, ByteArray(0))
+
+    suspend fun sendLevel(request: LevelRequest): Boolean =
+        sendCommand(DataLayerPaths.CMD_SET_LEVEL, WatchJson.encodeToString(request).toByteArray())
 
     suspend fun sendEntityAction(request: EntityActionRequest): Boolean {
         val bytes = WatchJson.encodeToString(request).toByteArray(Charsets.UTF_8)

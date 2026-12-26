@@ -61,6 +61,9 @@ data class HaEntityState(
     val friendlyName: String = entityId,
     val domain: String = entityId.substringBefore('.', ""),
     val lastUpdatedEpochMs: Long = 0L,
+    /** Null for on/off-only devices and older phone builds. */
+    val levelPercent: Int? = null,
+    val levelSteps: Int = 100,
 ) {
     val isOn: Boolean
         get() = state.equals("on", ignoreCase = true) ||
@@ -99,6 +102,9 @@ data class EntityActionRequest(
     val domain: String = entityId.substringBefore('.', ""),
     val currentState: String? = null,
 )
+
+@Serializable
+data class LevelRequest(val entityId: String, val percent: Int)
 
 @Serializable
 data class CameraFrameRequest(

@@ -14,6 +14,15 @@ import xyz.draumaz.hearth.wear.relay.relayResult
 import xyz.draumaz.hearth.wear.tiles.face
 
 class WearHomeTest {
+    @Test fun levelsSnapToFanSpeedsAndRespectEndpoints() {
+        assertEquals(listOf(0, 33, 67, 100), listOf(-5f, 32f, 68f, 105f).map { snappedLevel(it, 3) })
+        assertEquals(57, snappedLevel(56.7f, 100))
+        val lamp = HaEntityConfig("light.a", "Lamp")
+        val state = HaEntityState(lamp.entityId, "on", levelPercent = 57)
+        assertEquals("57%", controlLabel(lamp, state))
+        assertEquals("Off", controlLabel(lamp, state.copy(state = "off")))
+    }
+
     @Test fun idleActionsRemainAvailableButUnknownSwitchesDoNot() {
         val scene = HaEntityConfig("scene.movie", "Movie")
         val light = HaEntityConfig("light.room", "Room")

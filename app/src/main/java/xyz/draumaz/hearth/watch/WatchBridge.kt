@@ -7,6 +7,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
@@ -19,12 +20,13 @@ import kotlinx.coroutines.sync.withLock
 import xyz.draumaz.hearth.HearthApp
 import xyz.draumaz.hearth.ha.ConnectionState
 import xyz.draumaz.hearth.ha.quickAction
+import xyz.draumaz.hearth.ha.setLevel
 import xyz.draumaz.hearth.shared.CameraFrameMeta
 import xyz.draumaz.hearth.shared.CameraFrameRequest
 import xyz.draumaz.hearth.shared.DataLayerPaths
 import xyz.draumaz.hearth.shared.EntityActionRequest
 import xyz.draumaz.hearth.shared.EntityStatesSnapshot
-import xyz.draumaz.hearth.shared.HaEntityState
+import xyz.draumaz.hearth.shared.LevelRequest
 import xyz.draumaz.hearth.shared.WatchConfig
 import xyz.draumaz.hearth.shared.WatchJson
 
@@ -53,8 +55,28 @@ class WatchBridge(private val app: HearthApp) {
     private var windowJob: Job? = null
     private val windowLock = Mutex()
 
+    // Preserve arrival order even when the first command has to reconnect to HA.
+    private val pendingLevels = mutableMapOf<String, LevelRequest>()
+    private val levelUpdates = Channel<Unit>(Channel.CONFLATED)
+
     /** Starts following the phone's settings for the watch's config. Called once, at app start. */
     fun start() {
+        scope.launch {
+            for (signal in levelUpdates) {
+                val batch = synchronized(pendingLevels) {
+                    pendingLevels.values.toList().also { pendingLevels.clear() }
+                }
+                for (request in batch) {
+                    try {
+                        adjustLevel(request)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Log.w(TAG, "Level adjustment failed", e)
+                    }
+                }
+            }
+        }
         scope.launch {
             combine(ha.credentials, app.settings.settings, ha.entities) { creds, settings, entities ->
                 watchConfigOf(creds != null, settings, entities)
@@ -66,6 +88,14 @@ class WatchBridge(private val app: HearthApp) {
     }
 
     fun onMessage(path: String, data: ByteArray, sourceNodeId: String) {
+        if (path == DataLayerPaths.CMD_SET_LEVEL) {
+            val request = runCatching { WatchJson.decodeFromString<LevelRequest>(data.decodeToString()) }
+                .getOrNull() ?: return
+            if (request.percent !in 0..100) return
+            synchronized(pendingLevels) { pendingLevels[request.entityId] = request }
+            levelUpdates.trySend(Unit)
+            return
+        }
         scope.launch {
             try {
                 when (path) {
@@ -114,7 +144,7 @@ class WatchBridge(private val app: HearthApp) {
                     ha.entities
                         .map { entities ->
                             val ids = watchEntityIds(app.settings.settings.first())
-                            ids.map { id -> entities[id]?.let { it.entityId to it.state } }
+                            ids.map { id -> entities[id]?.let { Triple(id, it.state, it.watchLevel()) } }
                         }
                         .distinctUntilChanged()
                         .debounce(120)
@@ -143,12 +173,23 @@ class WatchBridge(private val app: HearthApp) {
             // With no session, an error-only snapshot: the watch keeps what it had and says why.
             states = if (error != null && ha.connection.value !is ConnectionState.Connected) emptyList()
             else ids.mapNotNull { id ->
-                entities[id]?.let { HaEntityState(it.entityId, it.state, it.name, it.domain, epochMs(it.lastUpdated)) }
+                entities[id]?.watchState()
             },
             updatedAtEpochMs = System.currentTimeMillis(),
             error = error,
         )
         link.pushEntityStates(snapshot).onFailure { Log.w(TAG, "State push failed", it) }
+    }
+
+    private suspend fun adjustLevel(request: LevelRequest) {
+        val id = request.entityId
+        if (!goLive()) return pushStates(error = notReady())
+        if (id !in watchEntityIds(app.settings.settings.first()) || ha.entities.value[id]?.watchLevel() == null) {
+            return pushStates(error = "Control unavailable")
+        }
+        ha.setLevel(id, request.percent, predict = true).exceptionOrNull()?.let {
+            pushStates(error = it.message ?: "Couldn’t change level")
+        }
     }
 
     private suspend fun act(json: String) {

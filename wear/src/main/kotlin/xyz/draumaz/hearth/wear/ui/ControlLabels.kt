@@ -11,6 +11,7 @@ internal fun controlLabel(entity: HaEntityConfig, state: HaEntityState?): String
         else -> "Press"
     }
     state == null -> "Waiting"
+    state.isOn && state.levelPercent != null && state.levelPercent != 0 -> "${state.levelPercent}%"
     else -> state.state.replace('_', ' ').replaceFirstChar { it.uppercaseChar() }
 }
 

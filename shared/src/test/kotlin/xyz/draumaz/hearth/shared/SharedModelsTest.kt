@@ -9,6 +9,17 @@ import org.junit.Test
 class SharedModelsTest {
 
     @Test
+    fun levelMessagesKeepLegacyTogglesSeparate() {
+        val old = """{"entityId":"light.desk","state":"off"}"""
+        assertEquals(null, WatchJson.decodeFromString<HaEntityState>(old).levelPercent)
+        val fan = HaEntityState("fan.desk", "on", levelPercent = 33, levelSteps = 3)
+        assertEquals(fan, WatchJson.decodeFromString<HaEntityState>(WatchJson.encodeToString(fan)))
+        val request = LevelRequest(fan.entityId, 0)
+        assertEquals(request, WatchJson.decodeFromString<LevelRequest>(WatchJson.encodeToString(request)))
+        assertFalse(DataLayerPaths.CMD_SET_LEVEL == DataLayerPaths.CMD_ENTITY_ACTION)
+    }
+
+    @Test
     fun watchConfigRoundTripSerialization() {
         val original = WatchConfig(
             isHaConfigured = true,

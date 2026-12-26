@@ -22,4 +22,20 @@ class WatchConfigsTest {
         val reset = watchConfigOf(true, settings.copy(entityIcons = emptyMap()), entities)
         assertEquals("outlet", reset.selectedEntities.first().glyph)
     }
+
+    @Test fun onlyAdjustableDevicesReportLevels() {
+        val light = EntityState("light.a", "on", buildJsonObject { put("brightness", 128) })
+        assertEquals(50, light.watchState().levelPercent)
+        assertEquals(0, light.copy(state = "off").watchLevel())
+        assertEquals(null, light.copy(state = "unavailable").watchLevel())
+        assertEquals(null, light.copy(entityId = "switch.a").watchLevel())
+        assertEquals(null, light.copy(attributes = buildJsonObject {}).watchLevel())
+        val fan = EntityState("fan.b", "on", buildJsonObject {
+            put("percentage", 33)
+            put("percentage_step", 33.333)
+        })
+        assertEquals(33, fan.watchState().levelPercent)
+        assertEquals(3, fan.watchState().levelSteps)
+        assertEquals(0, fan.copy(state = "off", attributes = buildJsonObject { put("supported_features", 1) }).watchLevel())
+    }
 }

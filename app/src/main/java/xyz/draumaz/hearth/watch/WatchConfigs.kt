@@ -2,6 +2,9 @@ package xyz.draumaz.hearth.watch
 
 import xyz.draumaz.hearth.data.Settings
 import xyz.draumaz.hearth.ha.EntityState
+import xyz.draumaz.hearth.ha.double
+import xyz.draumaz.hearth.shared.HaEntityState
+import kotlin.math.roundToInt
 import xyz.draumaz.hearth.shared.CameraQualityPreset
 import xyz.draumaz.hearth.shared.HaEntityConfig
 import xyz.draumaz.hearth.shared.WatchConfig
@@ -55,3 +58,22 @@ fun watchConfigOf(signedIn: Boolean, settings: Settings?, entities: Map<String, 
 /** Home Assistant's timestamp as epoch milliseconds, 0 if it won't parse. */
 internal fun epochMs(iso: String): Long =
     runCatching { OffsetDateTime.parse(iso).toInstant().toEpochMilli() }.getOrDefault(0L)
+
+internal fun EntityState.watchLevel(): Int? {
+    if (isUnavailable) return null
+    val level = when {
+        domain == "light" && supportsBrightness -> brightness
+        domain == "fan" && supportsFanSpeed -> percentage
+        else -> return null
+    }
+    return if (state == "off") 0 else ((level ?: 1f) * 100).roundToInt().coerceIn(1, 100)
+}
+
+internal fun EntityState.watchState(): HaEntityState {
+    val step = attributes.double("percentage_step")?.takeIf { domain == "fan" && it in 1.0..100.0 }
+    return HaEntityState(
+        entityId, state, name, domain, epochMs(lastUpdated),
+        levelPercent = watchLevel(),
+        levelSteps = step?.let { (100 / it).roundToInt() } ?: 100,
+    )
+}

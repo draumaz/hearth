@@ -34,6 +34,7 @@ import xyz.draumaz.hearth.ha.PtzCall
 import xyz.draumaz.hearth.ha.TokenQrParser
 import xyz.draumaz.hearth.tiles.EntityTileService
 import xyz.draumaz.hearth.ha.ptzFor
+import xyz.draumaz.hearth.ha.setLevel
 import kotlin.math.roundToInt
 
 /** A snackbar's worth of news, with an optional action (usually Undo). */
@@ -189,11 +190,7 @@ class HearthViewModel(private val app: HearthApp) : ViewModel() {
         holdLevel(e.entityId, value, final)
         val pct = (value * 100).roundToInt().coerceIn(0, 100)
         live("${e.entityId}/brightness", final) {
-            if (pct == 0) ha.call("light", "turn_off", listOf(e.entityId), predict = predictIf(final) { it.copy(state = "off") })
-            else ha.call(
-                "light", "turn_on", listOf(e.entityId), buildJsonObject { put("brightness_pct", pct) },
-                predict = predictIf(final) { it.copy(state = "on").withAttr("brightness", JsonPrimitive((pct * 2.55f).roundToInt())) },
-            )
+            ha.setLevel(e.entityId, pct, predict = final)
         }
     }
 
@@ -212,8 +209,7 @@ class HearthViewModel(private val app: HearthApp) : ViewModel() {
         holdLevel(e.entityId, value, final)
         val pct = (value * 100).roundToInt().coerceIn(0, 100)
         live("${e.entityId}/fan", final) {
-            ha.call("fan", "set_percentage", listOf(e.entityId), buildJsonObject { put("percentage", pct) },
-                predict = predictIf(final) { it.copy(state = if (pct == 0) "off" else "on").withAttr("percentage", JsonPrimitive(pct)) })
+            ha.setLevel(e.entityId, pct, predict = final)
         }
     }
 
