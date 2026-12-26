@@ -1,0 +1,44 @@
+<animated-vector xmlns:aapt="http://schemas.android.com/aapt" xmlns:android="http://schemas.android.com/apk/res/android" android:drawable="@drawable/wear_bulb_off">
+    <target android:name="bulb">
+        <aapt:attr name="android:animation">
+            <set>
+                <set android:ordering="sequentially">
+                    <objectAnimator android:propertyName="scaleX" android:valueType="floatType"
+                    android:duration="312" android:valueFrom="1" android:valueTo="1" />
+                    <objectAnimator android:propertyName="scaleX" android:valueType="floatType"
+                    android:duration="52" android:valueFrom="1" android:valueTo="0.95" />
+                    <objectAnimator android:propertyName="scaleX" android:valueType="floatType"
+                    android:duration="78" android:valueFrom="0.95" android:valueTo="1.006" />
+                    <objectAnimator android:propertyName="scaleX" android:valueType="floatType"
+                    android:duration="52" android:valueFrom="1.006" android:valueTo="1" />
+                </set>
+                <set android:ordering="sequentially">
+                    <objectAnimator android:propertyName="scaleY" android:valueType="floatType"
+                    android:duration="312" android:valueFrom="1" android:valueTo="1" />
+                    <objectAnimator android:propertyName="scaleY" android:valueType="floatType"
+                    android:duration="52" android:valueFrom="1" android:valueTo="0.95" />
+                    <objectAnimator android:propertyName="scaleY" android:valueType="floatType"
+                    android:duration="78" android:valueFrom="0.95" android:valueTo="1.006" />
+                    <objectAnimator android:propertyName="scaleY" android:valueType="floatType"
+                    android:duration="52" android:valueFrom="1.006" android:valueTo="1" />
+                </set>
+            </set>
+        </aapt:attr>
+    </target>
+    <target android:name="rays">
+        <aapt:attr name="android:animation">
+            <set>
+                <objectAnimator android:propertyName="strokeAlpha" android:valueType="floatType"
+                    android:duration="104" android:valueFrom="1" android:valueTo="0" />
+            </set>
+        </aapt:attr>
+    </target>
+    <target android:name="fill">
+        <aapt:attr name="android:animation">
+            <set>
+                <objectAnimator android:propertyName="pathData" android:valueType="pathType"
+                    android:duration="240" android:valueFrom="M5,3.0 H19 V17 H5 Z" android:valueTo="M5,17.0 H19 V17 H5 Z" />
+            </set>
+        </aapt:attr>
+    </target>
+</animated-vector>

@@ -1,0 +1,16 @@
+<resources>
+    <!-- The same accent fills an active shape and lights its icon when off. -->
+    <color name="control_honey">#E9C58C</color>
+    <color name="control_honey_outline">#A78B61</color>
+    <color name="control_sky">#ABC9E5</color>
+    <color name="control_sky_outline">#728FA9</color>
+    <color name="control_rose">#E5AFAD</color>
+    <color name="control_rose_outline">#A77B7C</color>
+    <color name="control_sage">#B7D1A8</color>
+    <color name="control_sage_outline">#809675</color>
+    <color name="control_lilac">#C8B7E2</color>
+    <color name="control_lilac_outline">#8F80A7</color>
+    <color name="control_seaglass">#9CCFC7</color>
+    <color name="control_seaglass_outline">#699791</color>
+    <color name="control_ink">#191B20</color>
+</resources>

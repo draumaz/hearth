@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">Hearth Debug</string>
+    <string name="tile_controls_label">Hearth Debug controls</string>
+    <string name="tile_camera_label">Hearth Debug camera</string>
+</resources>

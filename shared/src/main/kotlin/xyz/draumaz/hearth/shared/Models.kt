@@ -25,6 +25,8 @@ data class HaEntityConfig(
     val entityId: String,
     val label: String,
     val domain: String = entityId.substringBefore('.', ""),
+    /** Phone glyph key. Older phones leave the choice to the watch. */
+    val glyph: String? = null,
 ) {
     val isMomentary: Boolean
         get() = domain in MOMENTARY_DOMAINS

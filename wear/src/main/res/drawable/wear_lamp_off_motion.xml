@@ -1,0 +1,26 @@
+<animated-vector xmlns:aapt="http://schemas.android.com/aapt" xmlns:android="http://schemas.android.com/apk/res/android" android:drawable="@drawable/wear_lamp_off">
+    <target android:name="shade">
+        <aapt:attr name="android:animation">
+            <set>
+                <set android:ordering="sequentially">
+                    <objectAnimator android:propertyName="rotation" android:valueType="floatType"
+                    android:duration="312" android:valueFrom="0" android:valueTo="0" />
+                    <objectAnimator android:propertyName="rotation" android:valueType="floatType"
+                    android:duration="52" android:valueFrom="0" android:valueTo="-4.5" />
+                    <objectAnimator android:propertyName="rotation" android:valueType="floatType"
+                    android:duration="78" android:valueFrom="-4.5" android:valueTo="0.54" />
+                    <objectAnimator android:propertyName="rotation" android:valueType="floatType"
+                    android:duration="52" android:valueFrom="0.54" android:valueTo="0" />
+                </set>
+            </set>
+        </aapt:attr>
+    </target>
+    <target android:name="fill">
+        <aapt:attr name="android:animation">
+            <set>
+                <objectAnimator android:propertyName="pathData" android:valueType="pathType"
+                    android:duration="312" android:valueFrom="M1,2.5 H23 V14 H1 Z" android:valueTo="M1,13.5 H23 V14 H1 Z" />
+            </set>
+        </aapt:attr>
+    </target>
+</animated-vector>

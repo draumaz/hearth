@@ -1,0 +1,16 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <group android:pivotX="12" android:pivotY="12" android:scaleX="1.0" android:scaleY="1.0" android:name="bulb">
+        <path android:strokeColor="#FFFFFFFF" android:strokeLineJoin="round" android:strokeWidth="1.8"
+            android:pathData="M9,17 C9,14 6,14 6,10 A6,6 0,1 1,18 10 C18,14 15,14 15,17 Z" />
+        <path android:strokeColor="#FFFFFFFF" android:strokeWidth="2" android:strokeLineCap="round"
+            android:pathData="M10,20 H14 M11.5,22 H12.5" />
+        <group>
+            <clip-path
+            android:pathData="M9,17 C9,14 6,14 6,10 A6,6 0,1 1,18 10 C18,14 15,14 15,17 Z" />
+            <path android:fillColor="#FFFFFFFF"
+            android:pathData="M5,17.0 H19 V17 H5 Z" android:name="fill" />
+        </group>
+        <path android:strokeColor="#FFFFFFFF" android:strokeAlpha="0.0" android:strokeWidth="1.7" android:strokeLineCap="round"
+            android:pathData="M1.5,10 H3 M21,10 H22.5 M4,3 L5.1,4.1 M20,3 L18.9,4.1 M4,17 L5.1,15.9 M20,17 L18.9,15.9" android:name="rays" />
+    </group>
+</vector>

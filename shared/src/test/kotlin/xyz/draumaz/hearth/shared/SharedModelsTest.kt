@@ -13,7 +13,7 @@ class SharedModelsTest {
         val original = WatchConfig(
             isHaConfigured = true,
             selectedEntities = listOf(
-                HaEntityConfig("light.living_room", "Living Room"),
+                HaEntityConfig("light.living_room", "Living Room", glyph = "lamp"),
                 HaEntityConfig("button.garage_door", "Garage"),
             ),
             cameraEntityId = "camera.front_door",
@@ -29,6 +29,12 @@ class SharedModelsTest {
         assertEquals(original, decoded)
         assertFalse(decoded.selectedEntities[0].isMomentary)
         assertTrue(decoded.selectedEntities[1].isMomentary)
+    }
+
+    @Test
+    fun legacyConfigWithoutGlyphStillDecodes() {
+        val old = """{"entityId":"light.desk","label":"Desk"}"""
+        assertEquals(HaEntityConfig("light.desk", "Desk"), WatchJson.decodeFromString<HaEntityConfig>(old))
     }
 
     @Test

@@ -1,5 +1,6 @@
 package xyz.draumaz.hearth.wear.tiles
 
+import android.animation.ValueAnimator
 import androidx.concurrent.futures.CallbackToFutureAdapter
 import androidx.wear.protolayout.ActionBuilders
 import androidx.wear.protolayout.ColorBuilders
@@ -13,6 +14,7 @@ import androidx.wear.protolayout.LayoutElementBuilders
 import androidx.wear.protolayout.ModifiersBuilders
 import androidx.wear.protolayout.ResourceBuilders
 import androidx.wear.protolayout.TimelineBuilders
+import androidx.wear.protolayout.TriggerBuilders
 import androidx.wear.protolayout.TypeBuilders
 import androidx.wear.protolayout.expression.AnimationParameterBuilders
 import androidx.wear.protolayout.expression.DynamicBuilders
@@ -46,6 +48,8 @@ class ControlsTileService : TileService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val relay by lazy { PhoneRelayClient(applicationContext) }
 
+    private var lastFaces = emptyMap<String, ControlFace>()
+
     // Legacy hosts deliver tile-enter events here.
     @Suppress("OVERRIDE_DEPRECATION")
     override fun onTileEnterEvent(requestParams: EventBuilders.TileEnterEvent) {
@@ -72,10 +76,13 @@ class ControlsTileService : TileService() {
      * arrives via PhoneDataListenerService, which redraws the tile only if a state changed.
      */
     private fun refreshFromPhone(minIntervalMs: Long) {
+        val configBefore = WearLocalStore.readConfig(applicationContext)
         val hydrateBefore = WearLocalStore.readStates(applicationContext).states
         scope.launch {
             relay.hydrateFromDataClient()
-            if (WearLocalStore.readStates(applicationContext).states != hydrateBefore) {
+            if (WearLocalStore.readConfig(applicationContext).controlsChangedSince(configBefore) ||
+                WearLocalStore.readStates(applicationContext).states != hydrateBefore
+            ) {
                 runCatching { getUpdater(applicationContext).requestUpdate(ControlsTileService::class.java) }
             }
             if (WearLocalStore.tryClaimStateRefresh(minIntervalMs)) {
@@ -134,7 +141,15 @@ class ControlsTileService : TileService() {
             val config = WearLocalStore.readConfig(applicationContext)
             val snapshot = WearLocalStore.readStates(applicationContext)
 
-            val layout = buildMinimalistLayout(config, snapshot, justToggledEntityId)
+            val device = requestParams.deviceConfiguration
+            val schema = device.rendererSchemaVersion
+            val motionEnabled = ValueAnimator.areAnimatorsEnabled()
+            val supportsAvd = schema.major > 1 || schema.major == 1 && schema.minor >= 200
+            val layout = buildMinimalistLayout(
+                config, snapshot, justToggledEntityId.takeIf { motionEnabled },
+                device.screenWidthDp, device.screenHeightDp,
+                allowMotion = motionEnabled && supportsAvd,
+            )
             val tile = TileBuilders.Tile.Builder()
                 .setResourcesVersion(RESOURCES_VERSION)
                 .setFreshnessIntervalMillis(60_000L)
@@ -158,6 +173,7 @@ class ControlsTileService : TileService() {
         }
     }
 
+    @androidx.annotation.OptIn(androidx.wear.protolayout.expression.ProtoLayoutExperimental::class)
     override fun onTileResourcesRequest(
         requestParams: RequestBuilders.ResourcesRequest,
     ): ListenableFuture<ResourceBuilders.Resources> {
@@ -178,6 +194,26 @@ class ControlsTileService : TileService() {
                 )
             }
 
+            // Supply the destination frame as a fallback for hosts without an animation resolver.
+            motionFrames.forEach { (id, frames) ->
+                builder.addIdToImageMapping(
+                    "${id}_motion",
+                    ResourceBuilders.ImageResource.Builder()
+                        .setAndroidResourceByResId(
+                            ResourceBuilders.AndroidImageResourceByResId.Builder()
+                                .setResourceId(frames.still).build(),
+                        )
+                        .setAndroidAnimatedResourceByResId(
+                            ResourceBuilders.AndroidAnimatedImageResourceByResId.Builder()
+                                .setResourceId(frames.animation)
+                                .setAnimatedImageFormat(ResourceBuilders.ANIMATED_IMAGE_FORMAT_AVD)
+                                .setStartTrigger(TriggerBuilders.createOnLoadTrigger())
+                                .build(),
+                        )
+                        .build(),
+                )
+            }
+
             completer.set(builder.build())
             "ControlsTileService.onTileResourcesRequest"
         }
@@ -187,6 +223,9 @@ class ControlsTileService : TileService() {
         config: WatchConfig,
         snapshot: EntityStatesSnapshot,
         justToggledEntityId: String?,
+        width: Int,
+        height: Int,
+        allowMotion: Boolean,
     ): LayoutElementBuilders.LayoutElement {
         val entities = config.selectedEntities.take(6)
 
@@ -206,6 +245,7 @@ class ControlsTileService : TileService() {
             )
 
         if (!config.isHaConfigured || entities.isEmpty()) {
+            lastFaces = emptyMap()
             root.addContent(
                 LayoutElementBuilders.Text.Builder()
                     .setText(if (!config.isHaConfigured) "Sign in on your phone" else "Pick buttons on your phone")
@@ -220,130 +260,37 @@ class ControlsTileService : TileService() {
             return root.build()
         }
 
-        // Cozy Material 3 Expressive diagonal stagger when there are exactly 2 buttons:
-        // bottom-left lower, top-right higher, chunkier scallops.
-        if (entities.size == 2) {
-            val buttonSizeDp = 86f
-            val iconSizeDp = 32f
-            val staggerOffsetDp = 28f
-
-            val bottomLeft = LayoutElementBuilders.Box.Builder()
-                .setWidth(wrap())
-                .setHeight(wrap())
-                .setModifiers(
-                    ModifiersBuilders.Modifiers.Builder()
-                        .setPadding(
-                            ModifiersBuilders.Padding.Builder()
-                                .setTop(dp(staggerOffsetDp))
-                                .build(),
-                        )
-                        .build(),
-                )
-                .addContent(
-                    buildScallopButton(
-                        entity = entities[0],
-                        variantIndex = 0,
-                        snapshot = snapshot,
-                        sizeDp = buttonSizeDp,
-                        iconDp = iconSizeDp,
-                        animateKinetic = entities[0].entityId == justToggledEntityId,
-                    ),
-                )
-                .build()
-
-            val topRight = LayoutElementBuilders.Box.Builder()
-                .setWidth(wrap())
-                .setHeight(wrap())
-                .setModifiers(
-                    ModifiersBuilders.Modifiers.Builder()
-                        .setPadding(
-                            ModifiersBuilders.Padding.Builder()
-                                .setBottom(dp(staggerOffsetDp))
-                                .build(),
-                        )
-                        .build(),
-                )
-                .addContent(
-                    buildScallopButton(
-                        entity = entities[1],
-                        variantIndex = 1,
-                        snapshot = snapshot,
-                        sizeDp = buttonSizeDp,
-                        iconDp = iconSizeDp,
-                        animateKinetic = entities[1].entityId == justToggledEntityId,
-                    ),
-                )
-                .build()
-
-            val diagonalRow = LayoutElementBuilders.Row.Builder()
-                .setWidth(wrap())
-                .setHeight(wrap())
-                .setVerticalAlignment(LayoutElementBuilders.VERTICAL_ALIGN_CENTER)
-                .addContent(bottomLeft)
-                .addContent(LayoutElementBuilders.Spacer.Builder().setWidth(dp(2f)).build())
-                .addContent(topRight)
-                .build()
-
-            root.addContent(diagonalRow)
-            return root.build()
+        val previous = lastFaces
+        lastFaces = entities.associate { it.entityId to it.face(snapshot.stateFor(it.entityId)) }
+        controlsGrid(entities.size, width, height).forEachIndexed { index, slot ->
+            val entity = entities[index]
+            val tapped = entity.entityId == justToggledEntityId
+            val face = lastFaces.getValue(entity.entityId)
+            // The root centres each wrapper. One-sided padding shifts its child
+            // by half the padding while keeping the clickable bounds local.
+            val padding = ModifiersBuilders.Padding.Builder()
+            if (slot.x > 0) padding.setStart(dp(2 * slot.x)) else padding.setEnd(dp(-2 * slot.x))
+            if (slot.y > 0) padding.setTop(dp(2 * slot.y)) else padding.setBottom(dp(-2 * slot.y))
+            root.addContent(
+                LayoutElementBuilders.Box.Builder()
+                    .setWidth(wrap())
+                    .setHeight(wrap())
+                    .setModifiers(ModifiersBuilders.Modifiers.Builder().setPadding(padding.build()).build())
+                    .addContent(
+                        buildScallopButton(
+                            entity = entity,
+                            variantIndex = index,
+                            snapshot = snapshot,
+                            sizeDp = slot.size,
+                            targetDp = slot.target,
+                            iconDp = slot.size * 0.42f,
+                            iconId = face.resource(previous[entity.entityId], tapped, allowMotion),
+                            animateKinetic = tapped,
+                        ),
+                    )
+                    .build(),
+            )
         }
-
-        // Balanced scallop grid for 1 or 3..6 buttons:
-        // 1 or 3 -> 1 row; 4 -> 2x2; 5-6 -> 3 + (2 or 3)
-        val rows: List<List<HaEntityConfig>> = when (entities.size) {
-            1, 3 -> listOf(entities)
-            4 -> entities.chunked(2)
-            else -> listOf(entities.take(3), entities.drop(3))
-        }
-
-        val buttonSizeDp = when (entities.size) {
-            1 -> 96f
-            in 3..4 -> 68f
-            else -> 56f
-        }
-        val iconSizeDp = when (entities.size) {
-            1 -> 36f
-            in 3..4 -> 26f
-            else -> 22f
-        }
-        val spacingDp = if (entities.size <= 4) 10f else 6f
-
-        val grid = LayoutElementBuilders.Column.Builder()
-            .setWidth(wrap())
-            .setHeight(wrap())
-            .setHorizontalAlignment(LayoutElementBuilders.HORIZONTAL_ALIGN_CENTER)
-
-        var slotIndex = 0
-        rows.forEachIndexed { rowIdx, rowItems ->
-            val row = LayoutElementBuilders.Row.Builder()
-                .setWidth(wrap())
-                .setHeight(wrap())
-                .setVerticalAlignment(LayoutElementBuilders.VERTICAL_ALIGN_CENTER)
-
-            rowItems.forEachIndexed { colIdx, entity ->
-                if (colIdx > 0) {
-                    row.addContent(LayoutElementBuilders.Spacer.Builder().setWidth(dp(spacingDp)).build())
-                }
-                val currentSlot = slotIndex++
-                row.addContent(
-                    buildScallopButton(
-                        entity = entity,
-                        variantIndex = currentSlot,
-                        snapshot = snapshot,
-                        sizeDp = buttonSizeDp,
-                        iconDp = iconSizeDp,
-                        animateKinetic = entity.entityId == justToggledEntityId,
-                    ),
-                )
-            }
-
-            grid.addContent(row.build())
-            if (rowIdx < rows.lastIndex) {
-                grid.addContent(LayoutElementBuilders.Spacer.Builder().setHeight(dp(spacingDp)).build())
-            }
-        }
-
-        root.addContent(grid.build())
         return root.build()
     }
 
@@ -352,7 +299,9 @@ class ControlsTileService : TileService() {
         variantIndex: Int,
         snapshot: EntityStatesSnapshot,
         sizeDp: Float,
+        targetDp: Float,
         iconDp: Float,
+        iconId: String,
         animateKinetic: Boolean,
     ): LayoutElementBuilders.LayoutElement {
         val state = snapshot.stateFor(entity.entityId)
@@ -361,21 +310,26 @@ class ControlsTileService : TileService() {
 
         val variant = SCALLOP_VARIANTS[variantIndex % SCALLOP_VARIANTS.size]
         val scallopResId = if (isFilled) variant.filledId else variant.outlinedId
+        val accent = getColor(variant.accent)
+        val outline = getColor(variant.outline)
+        val ink = getColor(R.color.control_ink)
         val scallopTint = when {
-            isFilled -> COLOR_FILLED
+            isFilled -> accent
             isUnavailable -> COLOR_UNAVAILABLE
-            else -> COLOR_OUTLINE_EMPTY
+            else -> outline
         }
-        val prevScallopTint = if (isFilled) COLOR_OUTLINE_EMPTY else COLOR_FILLED
+        val prevScallopTint = if (isFilled) outline else accent
 
         val glyphTint = when {
-            isFilled -> COLOR_GLYPH_FILLED
+            isFilled -> ink
             isUnavailable -> COLOR_UNAVAILABLE
-            else -> COLOR_GLYPH_EMPTY
+            else -> accent
         }
-        val prevGlyphTint = if (isFilled) COLOR_GLYPH_EMPTY else COLOR_GLYPH_FILLED
+        val prevGlyphTint = if (isFilled) accent else ink
 
-        val scallopTintProp = if (animateKinetic && !entity.isMomentary) {
+        // Leave room in the host's animation quota for the vector, two scales and rotation.
+        val animateTint = animateKinetic && !entity.isMomentary && !iconId.endsWith("_motion")
+        val scallopTintProp = if (animateTint) {
             ColorBuilders.ColorProp.Builder(scallopTint)
                 .setDynamicValue(DynamicBuilders.DynamicColor.animate(prevScallopTint, scallopTint, COLOR_ANIM_SPEC))
                 .build()
@@ -383,7 +337,7 @@ class ControlsTileService : TileService() {
             argb(scallopTint)
         }
 
-        val glyphTintProp = if (animateKinetic && !entity.isMomentary) {
+        val glyphTintProp = if (animateTint) {
             ColorBuilders.ColorProp.Builder(glyphTint)
                 .setDynamicValue(DynamicBuilders.DynamicColor.animate(prevGlyphTint, glyphTint, COLOR_ANIM_SPEC))
                 .build()
@@ -391,14 +345,18 @@ class ControlsTileService : TileService() {
             argb(glyphTint)
         }
 
-        val modifiersBuilder = ModifiersBuilders.Modifiers.Builder()
+        val targetModifiers = ModifiersBuilders.Modifiers.Builder()
             .setClickable(
                 ModifiersBuilders.Clickable.Builder()
+                    .setMinimumClickableWidth(dp(targetDp))
+                    .setMinimumClickableHeight(dp(targetDp))
                     .setId("$CLICK_TOGGLE_PREFIX${entity.entityId}")
                     .setOnClick(ActionBuilders.LoadAction.Builder().build())
                     .build(),
             )
+            .build()
 
+        val modifiersBuilder = ModifiersBuilders.Modifiers.Builder()
         // Springy kinetic overshoot pop on the tapped scallop (0.76 -> ~1.10 -> 1.00)
         if (animateKinetic) {
             val scaleAnim = DynamicBuilders.DynamicFloat.animate(0.76f, 1.0f, SPRING_SCALE_SPEC)
@@ -443,8 +401,6 @@ class ControlsTileService : TileService() {
         }
         val scallopLayer = scallopImageBuilder.build()
 
-        val iconId = resolveIconId(entity, isFilled)
-
         @Suppress("DEPRECATION")
         val glyphLayer = LayoutElementBuilders.Image.Builder()
             .setResourceId(iconId)
@@ -464,21 +420,17 @@ class ControlsTileService : TileService() {
             .setVerticalAlignment(LayoutElementBuilders.VERTICAL_ALIGN_CENTER)
             .setModifiers(modifiersBuilder.build())
             .addContent(scallopLayer)
-            .addContent(glyphLayer)
+            .addContent(
+                LayoutElementBuilders.Box.Builder()
+                    .setWidth(dp(targetDp))
+                    .setHeight(dp(targetDp))
+                    .setHorizontalAlignment(LayoutElementBuilders.HORIZONTAL_ALIGN_CENTER)
+                    .setVerticalAlignment(LayoutElementBuilders.VERTICAL_ALIGN_CENTER)
+                    .setModifiers(targetModifiers)
+                    .addContent(glyphLayer)
+                    .build(),
+            )
             .build()
-    }
-
-    private fun resolveIconId(entity: HaEntityConfig, isOn: Boolean): String {
-        return when (entity.domain.lowercase()) {
-            "light" -> ICON_LIGHT
-            "fan" -> ICON_FAN
-            "lock" -> if (isOn) ICON_LOCK_OPEN else ICON_LOCK_CLOSED
-            "cover" -> ICON_COVER
-            "script" -> ICON_SCRIPT
-            "scene" -> ICON_SCENE
-            "button", "input_button" -> ICON_BUTTON
-            else -> ICON_SWITCH
-        }
     }
 
     override fun onDestroy() {
@@ -487,7 +439,7 @@ class ControlsTileService : TileService() {
     }
 
     companion object {
-        private const val RESOURCES_VERSION = "controls_v4_scallops_varied"
+        private const val RESOURCES_VERSION = "controls_v7_color"
         private const val PHONE_UNREACHABLE = "Phone unreachable"
         private const val CLICK_TOGGLE_PREFIX = "toggle:"
         private const val ENTER_REFRESH_MIN_INTERVAL_MS = 2_000L
@@ -499,15 +451,41 @@ class ControlsTileService : TileService() {
             val filledRes: Int,
             val outlinedRes: Int,
             val spinDegrees: Float,
+            @androidx.annotation.ColorRes val accent: Int,
+            @androidx.annotation.ColorRes val outline: Int,
         )
 
         private val SCALLOP_VARIANTS = listOf(
-            ScallopVariant("bg_scallop_0_f", "bg_scallop_0_o", R.drawable.bg_scallop_0_filled, R.drawable.bg_scallop_0_outlined, 2f * 360f / 7f),
-            ScallopVariant("bg_scallop_1_f", "bg_scallop_1_o", R.drawable.bg_scallop_1_filled, R.drawable.bg_scallop_1_outlined, 2f * 360f / 9f),
-            ScallopVariant("bg_scallop_2_f", "bg_scallop_2_o", R.drawable.bg_scallop_2_filled, R.drawable.bg_scallop_2_outlined, 3f * 360f / 12f),
-            ScallopVariant("bg_scallop_3_f", "bg_scallop_3_o", R.drawable.bg_scallop_3_filled, R.drawable.bg_scallop_3_outlined, 2f * 360f / 6f),
-            ScallopVariant("bg_scallop_4_f", "bg_scallop_4_o", R.drawable.bg_scallop_4_filled, R.drawable.bg_scallop_4_outlined, 2f * 360f / 10f),
-            ScallopVariant("bg_scallop_5_f", "bg_scallop_5_o", R.drawable.bg_scallop_5_filled, R.drawable.bg_scallop_5_outlined, 2f * 360f / 8f),
+            ScallopVariant(
+                "bg_scallop_0_f", "bg_scallop_0_o",
+                R.drawable.bg_scallop_0_filled, R.drawable.bg_scallop_0_outlined,
+                360f / 7f, R.color.control_honey, R.color.control_honey_outline,
+            ),
+            ScallopVariant(
+                "bg_scallop_1_f", "bg_scallop_1_o",
+                R.drawable.bg_scallop_1_filled, R.drawable.bg_scallop_1_outlined,
+                90f, R.color.control_sky, R.color.control_sky_outline,
+            ),
+            ScallopVariant(
+                "bg_scallop_2_f", "bg_scallop_2_o",
+                R.drawable.bg_scallop_2_filled, R.drawable.bg_scallop_2_outlined,
+                60f, R.color.control_rose, R.color.control_rose_outline,
+            ),
+            ScallopVariant(
+                "bg_scallop_3_f", "bg_scallop_3_o",
+                R.drawable.bg_scallop_3_filled, R.drawable.bg_scallop_3_outlined,
+                90f, R.color.control_sage, R.color.control_sage_outline,
+            ),
+            ScallopVariant(
+                "bg_scallop_4_f", "bg_scallop_4_o",
+                R.drawable.bg_scallop_4_filled, R.drawable.bg_scallop_4_outlined,
+                90f, R.color.control_lilac, R.color.control_lilac_outline,
+            ),
+            ScallopVariant(
+                "bg_scallop_5_f", "bg_scallop_5_o",
+                R.drawable.bg_scallop_5_filled, R.drawable.bg_scallop_5_outlined,
+                120f, R.color.control_seaglass, R.color.control_seaglass_outline,
+            ),
         )
 
         // Material 3 Expressive spring-overshoot cubic bezier (snappy pop + elastic settle)
@@ -544,38 +522,17 @@ class ControlsTileService : TileService() {
             )
             .build()
 
-        private const val ICON_LIGHT = "ic_ha_light"
-        private const val ICON_SWITCH = "ic_ha_switch"
-        private const val ICON_FAN = "ic_ha_fan"
-        private const val ICON_LOCK_CLOSED = "ic_ha_lock_closed"
-        private const val ICON_LOCK_OPEN = "ic_ha_lock_open"
-        private const val ICON_COVER = "ic_ha_cover"
-        private const val ICON_SCRIPT = "ic_ha_script"
-        private const val ICON_SCENE = "ic_ha_scene"
-        private const val ICON_BUTTON = "ic_ha_button"
-
         private val RESOURCE_MAP: Map<String, Int> = buildMap {
             SCALLOP_VARIANTS.forEach { v ->
                 put(v.filledId, v.filledRes)
                 put(v.outlinedId, v.outlinedRes)
             }
-            put(ICON_LIGHT, R.drawable.ic_ha_light)
-            put(ICON_SWITCH, R.drawable.ic_ha_switch)
-            put(ICON_FAN, R.drawable.ic_ha_fan)
-            put(ICON_LOCK_CLOSED, R.drawable.ic_ha_lock_closed)
-            put(ICON_LOCK_OPEN, R.drawable.ic_ha_lock_open)
-            put(ICON_COVER, R.drawable.ic_ha_cover)
-            put(ICON_SCRIPT, R.drawable.ic_ha_script)
-            put(ICON_SCENE, R.drawable.ic_ha_scene)
-            put(ICON_BUTTON, R.drawable.ic_ha_button)
+            putAll(controlGlyphs)
+            motionFrames.forEach { (id, frames) -> put(id, frames.still) }
         }
 
         private const val COLOR_BG = 0xFF000000.toInt()
-        private const val COLOR_FILLED = 0xFFFFFFFF.toInt()
-        private const val COLOR_OUTLINE_EMPTY = 0xFF8A949E.toInt()
         private const val COLOR_UNAVAILABLE = 0xFF3A3F45.toInt()
-        private const val COLOR_GLYPH_FILLED = 0xFF000000.toInt()
-        private const val COLOR_GLYPH_EMPTY = 0xFFFFFFFF.toInt()
         private const val COLOR_MUTED = 0xFF90A4AE.toInt()
     }
 }

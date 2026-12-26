@@ -1,0 +1,8 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="#FFFFFFFF" android:fillAlpha="1.0" android:fillType="evenOdd"
+            android:pathData="M5,20 V5 Q5,3 7,3 H17 Q19,3 19,5 V20 Z M7,20 V5 H17 V20 Z" android:name="jamb" />
+    <path android:fillColor="#FFFFFFFF"
+            android:pathData="M4,19 H20 A1,1 0,0 1,20 21 H4 A1,1 0,0 1,4 19 Z" />
+    <path android:fillColor="#FFFFFFFF" android:fillType="evenOdd"
+            android:pathData="M5,5 Q5,3 7.0,3.0 L17.0,3.0 Q19.0,3.0 19.0,5.0 V21.0 L5,21 Z M13.0,12 a1.0,1 0,1 0,2.0 0 a1.0,1 0,1 0,-2.0 0" android:name="panel" />
+</vector>

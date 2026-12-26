@@ -5,6 +5,8 @@ import xyz.draumaz.hearth.ha.EntityState
 import xyz.draumaz.hearth.shared.CameraQualityPreset
 import xyz.draumaz.hearth.shared.HaEntityConfig
 import xyz.draumaz.hearth.shared.WatchConfig
+import xyz.draumaz.hearth.ui.components.EntityGlyphs
+import xyz.draumaz.hearth.ui.components.defaultIcon
 import xyz.draumaz.hearth.ui.nicknamed
 import java.time.OffsetDateTime
 
@@ -34,7 +36,13 @@ fun watchConfigOf(signedIn: Boolean, settings: Settings?, entities: Map<String, 
     return WatchConfig(
         isHaConfigured = signedIn,
         selectedEntities = watchEntityIds(settings).map { id ->
-            HaEntityConfig(id, entities[id]?.name ?: id)
+            val entity = entities[id]
+            // Leave automatic locks stateful so an optimistic tap changes the glyph immediately.
+            val glyph = settings?.entityIcons?.get(id) ?: entity?.takeUnless { it.domain == "lock" }?.let {
+                val icon = it.defaultIcon()
+                EntityGlyphs.firstOrNull { glyph -> glyph.icon === icon }?.key
+            }
+            HaEntityConfig(id, entity?.name ?: id, glyph = glyph)
         },
         cameraEntityId = camera,
         cameraName = camera?.let { id -> entities[id]?.nicknamed(settings)?.name } ?: "",

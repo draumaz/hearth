@@ -1,0 +1,112 @@
+<animated-vector xmlns:aapt="http://schemas.android.com/aapt" xmlns:android="http://schemas.android.com/apk/res/android" android:drawable="@drawable/wear_fairy_off">
+    <target android:name="strand">
+        <aapt:attr name="android:animation">
+            <set>
+                <set android:ordering="sequentially">
+                    <objectAnimator android:propertyName="scaleY" android:valueType="floatType"
+                    android:duration="300" android:valueFrom="1" android:valueTo="1" />
+                    <objectAnimator android:propertyName="scaleY" android:valueType="floatType"
+                    android:duration="60" android:valueFrom="1" android:valueTo="0.925" />
+                    <objectAnimator android:propertyName="scaleY" android:valueType="floatType"
+                    android:duration="90" android:valueFrom="0.925" android:valueTo="1.009" />
+                    <objectAnimator android:propertyName="scaleY" android:valueType="floatType"
+                    android:duration="60" android:valueFrom="1.009" android:valueTo="1" />
+                </set>
+            </set>
+        </aapt:attr>
+    </target>
+    <target android:name="light1">
+        <aapt:attr name="android:animation">
+            <set>
+                <set android:ordering="sequentially">
+                    <objectAnimator android:propertyName="fillAlpha" android:valueType="floatType"
+                    android:duration="240" android:valueFrom="1" android:valueTo="1" />
+                    <objectAnimator android:propertyName="fillAlpha" android:valueType="floatType"
+                    android:duration="60" android:valueFrom="1" android:valueTo="0.32" />
+                </set>
+                <set android:ordering="sequentially">
+                    <objectAnimator android:propertyName="pathData" android:valueType="pathType"
+                    android:duration="240" android:valueFrom="M1.0,11 a2,2.6 0,1 0,4 0 a2,2.6 0,1 0,-4 0" android:valueTo="M1.0,11 a2,2.6 0,1 0,4 0 a2,2.6 0,1 0,-4 0" />
+                    <objectAnimator android:propertyName="pathData" android:valueType="pathType"
+                    android:duration="30" android:valueFrom="M1.0,11 a2,2.6 0,1 0,4 0 a2,2.6 0,1 0,-4 0" android:valueTo="M1.0,11 a2,3.5 0,1 0,4 0 a2,3.5 0,1 0,-4 0" />
+                    <objectAnimator android:propertyName="pathData" android:valueType="pathType"
+                    android:duration="30" android:valueFrom="M1.0,11 a2,3.5 0,1 0,4 0 a2,3.5 0,1 0,-4 0" android:valueTo="M1.0,11 a2,2.2 0,1 0,4 0 a2,2.2 0,1 0,-4 0" />
+                </set>
+            </set>
+        </aapt:attr>
+    </target>
+    <target android:name="light2">
+        <aapt:attr name="android:animation">
+            <set>
+                <set android:ordering="sequentially">
+                    <objectAnimator android:propertyName="fillAlpha" android:valueType="floatType"
+                    android:duration="60" android:valueFrom="1" android:valueTo="1" />
+                    <objectAnimator android:propertyName="fillAlpha" android:valueType="floatType"
+                    android:duration="60" android:valueFrom="1" android:valueTo="0.32" />
+                </set>
+                <set android:ordering="sequentially">
+                    <objectAnimator android:propertyName="pathData" android:valueType="pathType"
+                    android:duration="60" android:valueFrom="M5.5,15 a2,2.6 0,1 0,4 0 a2,2.6 0,1 0,-4 0" android:valueTo="M5.5,15 a2,2.6 0,1 0,4 0 a2,2.6 0,1 0,-4 0" />
+                    <objectAnimator android:propertyName="pathData" android:valueType="pathType"
+                    android:duration="30" android:valueFrom="M5.5,15 a2,2.6 0,1 0,4 0 a2,2.6 0,1 0,-4 0" android:valueTo="M5.5,15 a2,3.5 0,1 0,4 0 a2,3.5 0,1 0,-4 0" />
+                    <objectAnimator android:propertyName="pathData" android:valueType="pathType"
+                    android:duration="30" android:valueFrom="M5.5,15 a2,3.5 0,1 0,4 0 a2,3.5 0,1 0,-4 0" android:valueTo="M5.5,15 a2,2.2 0,1 0,4 0 a2,2.2 0,1 0,-4 0" />
+                </set>
+            </set>
+        </aapt:attr>
+    </target>
+    <target android:name="light3">
+        <aapt:attr name="android:animation">
+            <set>
+                <set android:ordering="sequentially">
+                    <objectAnimator android:propertyName="fillAlpha" android:valueType="floatType"
+                    android:duration="180" android:valueFrom="1" android:valueTo="1" />
+                    <objectAnimator android:propertyName="fillAlpha" android:valueType="floatType"
+                    android:duration="60" android:valueFrom="1" android:valueTo="0.32" />
+                </set>
+                <set android:ordering="sequentially">
+                    <objectAnimator android:propertyName="pathData" android:valueType="pathType"
+                    android:duration="180" android:valueFrom="M10.0,13 a2,2.6 0,1 0,4 0 a2,2.6 0,1 0,-4 0" android:valueTo="M10.0,13 a2,2.6 0,1 0,4 0 a2,2.6 0,1 0,-4 0" />
+                    <objectAnimator android:propertyName="pathData" android:valueType="pathType"
+                    android:duration="30" android:valueFrom="M10.0,13 a2,2.6 0,1 0,4 0 a2,2.6 0,1 0,-4 0" android:valueTo="M10.0,13 a2,3.5 0,1 0,4 0 a2,3.5 0,1 0,-4 0" />
+                    <objectAnimator android:propertyName="pathData" android:valueType="pathType"
+                    android:duration="30" android:valueFrom="M10.0,13 a2,3.5 0,1 0,4 0 a2,3.5 0,1 0,-4 0" android:valueTo="M10.0,13 a2,2.2 0,1 0,4 0 a2,2.2 0,1 0,-4 0" />
+                </set>
+            </set>
+        </aapt:attr>
+    </target>
+    <target android:name="light4">
+        <aapt:attr name="android:animation">
+            <set>
+                <objectAnimator android:propertyName="fillAlpha" android:valueType="floatType"
+                    android:duration="60" android:valueFrom="1" android:valueTo="0.32" />
+                <set android:ordering="sequentially">
+                    <objectAnimator android:propertyName="pathData" android:valueType="pathType"
+                    android:duration="30" android:valueFrom="M14.5,15 a2,2.6 0,1 0,4 0 a2,2.6 0,1 0,-4 0" android:valueTo="M14.5,15 a2,3.5 0,1 0,4 0 a2,3.5 0,1 0,-4 0" />
+                    <objectAnimator android:propertyName="pathData" android:valueType="pathType"
+                    android:duration="30" android:valueFrom="M14.5,15 a2,3.5 0,1 0,4 0 a2,3.5 0,1 0,-4 0" android:valueTo="M14.5,15 a2,2.2 0,1 0,4 0 a2,2.2 0,1 0,-4 0" />
+                </set>
+            </set>
+        </aapt:attr>
+    </target>
+    <target android:name="light5">
+        <aapt:attr name="android:animation">
+            <set>
+                <set android:ordering="sequentially">
+                    <objectAnimator android:propertyName="fillAlpha" android:valueType="floatType"
+                    android:duration="120" android:valueFrom="1" android:valueTo="1" />
+                    <objectAnimator android:propertyName="fillAlpha" android:valueType="floatType"
+                    android:duration="60" android:valueFrom="1" android:valueTo="0.32" />
+                </set>
+                <set android:ordering="sequentially">
+                    <objectAnimator android:propertyName="pathData" android:valueType="pathType"
+                    android:duration="120" android:valueFrom="M19.0,11 a2,2.6 0,1 0,4 0 a2,2.6 0,1 0,-4 0" android:valueTo="M19.0,11 a2,2.6 0,1 0,4 0 a2,2.6 0,1 0,-4 0" />
+                    <objectAnimator android:propertyName="pathData" android:valueType="pathType"
+                    android:duration="30" android:valueFrom="M19.0,11 a2,2.6 0,1 0,4 0 a2,2.6 0,1 0,-4 0" android:valueTo="M19.0,11 a2,3.5 0,1 0,4 0 a2,3.5 0,1 0,-4 0" />
+                    <objectAnimator android:propertyName="pathData" android:valueType="pathType"
+                    android:duration="30" android:valueFrom="M19.0,11 a2,3.5 0,1 0,4 0 a2,3.5 0,1 0,-4 0" android:valueTo="M19.0,11 a2,2.2 0,1 0,4 0 a2,2.2 0,1 0,-4 0" />
+                </set>
+            </set>
+        </aapt:attr>
+    </target>
+</animated-vector>
