@@ -1,5 +1,6 @@
 package xyz.draumaz.hearth.tiles
 
+import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.app.KeyguardManager
 import android.app.PendingIntent
@@ -16,6 +17,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -29,7 +31,6 @@ import xyz.draumaz.hearth.ha.EntityKind
 import xyz.draumaz.hearth.ha.EntityState
 import xyz.draumaz.hearth.ha.KeepAlive
 import xyz.draumaz.hearth.ha.isTransportFailure
-import xyz.draumaz.hearth.ui.components.icon
 import xyz.draumaz.hearth.ui.components.stateLabel
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -53,11 +54,15 @@ abstract class EntityTileService(private val slot: Int) : TileService() {
     /** The custom icon glyph for [boundId], if any; main thread only. */
     private var boundGlyph: String? = null
 
+    private var lastFace: TileFace? = null
+    private var settle: Job? = null
+
     override fun onStartListening() {
         super.onStartListening()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         listening?.cancel()
         listening = scope
+        lastFace = null
         scope.launch {
             combine(app.settings.settings.map { it.qsTiles[slot] }, app.ha.credentials.map { it != null }) { id, signedIn -> id to signedIn }
                 .distinctUntilChanged()
@@ -75,6 +80,7 @@ abstract class EntityTileService(private val slot: Int) : TileService() {
     override fun onStopListening() {
         listening?.cancel()
         listening = null
+        settle = null
         super.onStopListening()
     }
 
@@ -103,20 +109,46 @@ abstract class EntityTileService(private val slot: Int) : TileService() {
     private fun show(e: EntityState, glyph: String? = boundGlyph) {
         val unit = app.ha.config.value?.temperatureUnit ?: "°C"
         val tile = qsTile ?: return
-        tile.label = e.name
-        tile.subtitle = e.stateLabel(unit)
-        tile.stateDescription = tile.subtitle
-        tile.icon = TileIcons.of(this, e.icon(glyph))
-        tile.state = when {
+        val state = when {
             e.isUnavailable -> Tile.STATE_UNAVAILABLE
             e.isActive -> Tile.STATE_ACTIVE
             else -> Tile.STATE_INACTIVE
         }
+        val subtitle = e.stateLabel(unit)
+        // showGuess, the repository prediction and the confirmed update often look identical.
+        // Reposting the drawable can restart its animation in SystemUI.
+        val face = TileFace(e.entityId, glyph, TileMotion.of(e, glyph), state)
+        val previous = lastFace
+        val unchanged = face == previous
+        if (unchanged && tile.label == e.name && tile.subtitle == subtitle) return
+        tile.label = e.name
+        tile.subtitle = subtitle
+        tile.stateDescription = subtitle
+        tile.state = state
+        // An immediate brightness report or lock confirmation can change the subtitle
+        // mid-swing. Publish it with the resting icon instead of cutting the motion short.
+        if (unchanged && settle?.isActive == true) return
+        settle?.cancel()
+        lastFace = face
+        val animate = listening != null && Build.VERSION.SDK_INT >= 37 &&
+            face.transitionsFrom(previous) && ValueAnimator.areAnimatorsEnabled()
+        tile.icon = TileIcons.of(this, e, glyph, animate)
         tile.updateTile()
+        if (animate) {
+            // SystemUI may recreate a cached animation at frame zero on the next expansion.
+            settle = listening?.launch {
+                // Allow for frame scheduling on a busy shade (the longest sequence is 552 ms).
+                delay(750)
+                tile.icon = TileIcons.of(this@EntityTileService, e, glyph)
+                tile.updateTile()
+            }
+        }
     }
 
     private fun show(state: Int, label: String, subtitle: String) {
         val tile = qsTile ?: return
+        settle?.cancel()
+        lastFace = null
         tile.label = label
         tile.subtitle = subtitle
         tile.stateDescription = subtitle
@@ -243,6 +275,8 @@ abstract class EntityTileService(private val slot: Int) : TileService() {
             return
         }
         val tile = qsTile ?: return
+        settle?.cancel()
+        lastFace = null
         tile.state = if (on) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
         tile.subtitle = if (lock) "Locking…" else if (on) "On" else "Off"
         tile.stateDescription = tile.subtitle

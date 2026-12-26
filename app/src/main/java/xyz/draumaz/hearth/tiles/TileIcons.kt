@@ -13,17 +13,26 @@ import androidx.compose.ui.graphics.vector.VectorPath
 import androidx.compose.ui.graphics.vector.toPath
 import androidx.core.graphics.createBitmap
 import androidx.core.graphics.withSave
+import xyz.draumaz.hearth.ha.EntityState
+import xyz.draumaz.hearth.ui.components.icon
 import kotlin.math.roundToInt
 
 /**
- * The app's own entity icons (Compose [ImageVector]s) as Quick Settings tile icons, so a tile
- * shows the same bulb or fan its entity has in Hearth. Drawn once per icon as a white mask,
- * which SystemUI tints for the tile's state.
+ * SystemUI tints the supplied mask. Use drawable resources for stateful icons and
+ * cache the remaining Compose vectors as white bitmaps, as they never move.
  */
 internal object TileIcons {
     private val cache = HashMap<String, Icon>()
 
-    fun of(context: Context, vector: ImageVector): Icon = synchronized(cache) {
+    fun of(context: Context, entity: EntityState, glyph: String?, animate: Boolean = false): Icon {
+        val motion = TileMotion.of(entity, glyph)
+        if (motion != null) {
+            return Icon.createWithResource(context, motion.drawable(entity.isActive, animate))
+        }
+        return bitmapIcon(context, entity.icon(glyph))
+    }
+
+    private fun bitmapIcon(context: Context, vector: ImageVector): Icon = synchronized(cache) {
         cache.getOrPut(vector.name) {
             val size = (24 * context.resources.displayMetrics.density).roundToInt()
             Icon.createWithBitmap(render(vector, size))

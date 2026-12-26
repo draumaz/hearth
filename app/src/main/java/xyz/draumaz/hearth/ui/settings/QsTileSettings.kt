@@ -107,7 +107,7 @@ private fun QsTilesCard(vm: HearthViewModel, s: Settings, entities: Map<String, 
                         haptics.tap()
                         // The system asks the user, and says itself if the tile's already there.
                         context.getSystemService(StatusBarManager::class.java)?.requestAddTileService(
-                            EntityTileService.component(context, slot), e.name, TileIcons.of(context, e.icon(s.entityIcons)), context.mainExecutor,
+                            EntityTileService.component(context, slot), e.name, TileIcons.of(context, e, s.entityIcons[e.entityId]), context.mainExecutor,
                         ) {}
                     }) {
                         Icon(Icons.Rounded.AddCircleOutline, "Add ${e.name} to Quick Settings")

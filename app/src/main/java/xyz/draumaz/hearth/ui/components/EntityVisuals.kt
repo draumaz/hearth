@@ -22,7 +22,6 @@ import androidx.compose.material.icons.rounded.DirectionsCar
 import androidx.compose.material.icons.rounded.DoorFront
 import androidx.compose.material.icons.rounded.Doorbell
 import androidx.compose.material.icons.rounded.ElectricalServices
-import androidx.compose.material.icons.rounded.EmojiObjects
 import androidx.compose.material.icons.rounded.Fluorescent
 import androidx.compose.material.icons.rounded.Garage
 import androidx.compose.material.icons.rounded.Highlight
@@ -64,9 +63,13 @@ import androidx.compose.material.icons.rounded.Window
 import androidx.compose.material.icons.rounded.Yard
 import androidx.compose.material3.ColorScheme
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.addPathNodes
+import androidx.compose.ui.unit.dp
 import xyz.draumaz.hearth.ha.EntityKind
 import xyz.draumaz.hearth.ha.EntityState
 import java.util.Locale
@@ -75,11 +78,31 @@ import kotlin.math.roundToInt
 /** A curated glyph the user can assign to an entity on Home (and its Quick Settings tile). */
 data class EntityGlyph(val key: String, val label: String, val icon: ImageVector, val category: String)
 
+private val TableLamp = ImageVector.Builder("TableLamp", 24.dp, 24.dp, 24f, 24f).apply {
+    addPath(pathData = addPathNodes("M7,3 H17 Q18,3 18.4,4 L21.5,12 Q22,13.5 20.4,13.5 H3.6 Q2,13.5 2.5,12 L5.6,4 Q6,3 7,3 Z"), fill = SolidColor(Color.Black))
+    addPath(pathData = addPathNodes("M10.8,13 H13.2 V19 H16 Q17.5,19 17.5,21 Q17.5,22 16.5,22 H7.5 Q6.5,22 6.5,21 Q6.5,19 8,19 H10.8 Z M16.4,13 H17.6 V16 A1.2,1.2 0,1 1,16.4 16 Z"), fill = SolidColor(Color.Black))
+}.build()
+
+// Same strand as the tile's qs_fairy_on, available through the normal icon picker.
+private val FairyLights = ImageVector.Builder("FairyLights", 24.dp, 24.dp, 24f, 24f).apply {
+    addPath(
+        pathData = addPathNodes("M1,4 Q12,13 23,4 M3,5.5 V9 M7.5,7.7 V13 M12,8.5 V11 M16.5,7.7 V13 M21,5.5 V9"),
+        stroke = SolidColor(Color.Black), strokeLineWidth = 1.65f, strokeLineCap = StrokeCap.Round,
+    )
+    for ((x, y) in listOf(1f to 11, 5.5f to 15, 10f to 13, 14.5f to 15, 19f to 11)) {
+        addPath(
+            pathData = addPathNodes("M$x,$y a2,2.6 0,1 0,4 0 a2,2.6 0,1 0,-4 0"),
+            fill = SolidColor(Color.Black),
+        )
+    }
+}.build()
+
 val EntityGlyphs: List<EntityGlyph> = listOf(
     // Lights & ambience
     EntityGlyph("lightbulb", "Bulb", Icons.Rounded.Lightbulb, "Lights"),
     EntityGlyph("ceiling", "Ceiling", Icons.Rounded.Light, "Lights"),
-    EntityGlyph("lamp", "Lamp", Icons.Rounded.EmojiObjects, "Lights"),
+    EntityGlyph("lamp", "Lamp", TableLamp, "Lights"),
+    EntityGlyph("fairy_lights", "Fairy lights", FairyLights, "Lights"),
     EntityGlyph("light_bar", "Light bar", Icons.Rounded.Fluorescent, "Lights"),
     EntityGlyph("tungsten", "Spotlight", Icons.Rounded.Tungsten, "Lights"),
     EntityGlyph("incandescent", "Filament", Icons.Rounded.WbIncandescent, "Lights"),
