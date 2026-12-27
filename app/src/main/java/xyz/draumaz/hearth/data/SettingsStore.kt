@@ -44,6 +44,8 @@ data class Settings(
     val collapsedSections: Set<String> = emptySet(),
     /** Favourites the user resized on Home, by entity id. Unlisted ones are [TileSpan.Default]. */
     val tileSpans: Map<String, TileSpan> = emptyMap(),
+    val expandedSpans: Map<String, TileSpan> = emptyMap(),
+    val expandedOrder: List<String> = emptyList(),
     /** Custom icon glyphs chosen for entities, by entity id → glyph key. Unlisted ones use the default icon. */
     val entityIcons: Map<String, String> = emptyMap(),
 )
@@ -88,16 +90,22 @@ class SettingsStore(context: Context) {
             widgetEntities = p[WIDGET_ENTITIES]?.split(SEP)?.filter { it.isNotBlank() },
             widgetCamera = p[WIDGET_CAMERA],
             collapsedSections = p[COLLAPSED].orEmpty(),
-            tileSpans = p[TILE_SPANS].orEmpty().lineSequence().mapNotNull { line ->
-                val (id, size) = line.split(TAB, limit = 2).takeIf { it.size == 2 } ?: return@mapNotNull null
-                val (w, h) = size.split(",").mapNotNull { it.toIntOrNull() }.takeIf { it.size == 2 } ?: return@mapNotNull null
-                id to TileSpan(w.coerceAtLeast(1), h.coerceIn(1, TileSpan.MaxHeight))
-            }.toMap(),
+            tileSpans = parseSpans(p[TILE_SPANS]),
+            expandedSpans = parseSpans(p[EXPANDED_SPANS]),
+            expandedOrder = p[EXPANDED_ORDER].orEmpty().lines().filter(String::isNotBlank),
             entityIcons = p[ENTITY_ICONS].orEmpty().lineSequence().mapNotNull { line ->
                 line.split(TAB, limit = 2).takeIf { it.size == 2 && it[1].isNotBlank() }?.let { it[0] to it[1] }
             }.toMap(),
         )
     }.distinctUntilChanged()
+
+    private fun parseSpans(raw: String?) = raw.orEmpty().lineSequence().mapNotNull { line ->
+        val (id, size) = line.split(TAB, limit = 2).takeIf { it.size == 2 } ?: return@mapNotNull null
+        val (w, h) = size.split(",").mapNotNull { it.toIntOrNull() }.takeIf { it.size == 2 } ?: return@mapNotNull null
+        id to TileSpan(w.coerceAtLeast(1), h.coerceIn(1, TileSpan.MaxHeight))
+    }.toMap()
+
+    suspend fun setExpandedOrder(ids: List<String>) = store.edit { it[EXPANDED_ORDER] = ids.joinToString(SEP) }
 
     suspend fun setPinned(ids: List<String>) = store.edit { it[PINNED] = ids.joinToString(SEP) }
     suspend fun setCameras(ids: List<String>?) = store.edit {
@@ -138,13 +146,14 @@ class SettingsStore(context: Context) {
     suspend fun setAmbientMotion(on: Boolean) = store.edit { it[AMBIENT] = on }
     suspend fun setSunArc(on: Boolean) = store.edit { it[SUN_ARC] = on }
     suspend fun setDevicesByType(on: Boolean) = store.edit { it[DEVICES_BY_TYPE] = on }
-    /** [span] null (or the default) forgets the tile's size. */
-    suspend fun setTileSpan(id: String, span: TileSpan?) = store.edit { p ->
-        val lines = p[TILE_SPANS].orEmpty().lineSequence()
+    /** [span] null (or the default on a phone) forgets the tile's size. */
+    suspend fun setTileSpan(id: String, span: TileSpan?, expanded: Boolean) = store.edit { p ->
+        val key = if (expanded) EXPANDED_SPANS else TILE_SPANS
+        val lines = p[key].orEmpty().lineSequence()
             .filter { it.isNotBlank() && it.substringBefore(TAB) != id }
             .toMutableList()
-        if (span != null && span != TileSpan.Default) lines += "$id$TAB${span.w},${span.h}"
-        if (lines.isEmpty()) p.remove(TILE_SPANS) else p[TILE_SPANS] = lines.joinToString(SEP)
+        if (span != null && (expanded || span != TileSpan.Default)) lines += "$id$TAB${span.w},${span.h}"
+        if (lines.isEmpty()) p.remove(key) else p[key] = lines.joinToString(SEP)
     }
     /** A null or blank [glyph] clears the custom icon, returning to the entity's default. */
     suspend fun setEntityIcon(id: String, glyph: String?) = store.edit { p ->
@@ -181,6 +190,8 @@ class SettingsStore(context: Context) {
         val WIDGET_ENTITIES = stringPreferencesKey("widget_entities")
         val WIDGET_CAMERA = stringPreferencesKey("widget_camera")
         val COLLAPSED = stringSetPreferencesKey("collapsed_sections")
+        val EXPANDED_ORDER = stringPreferencesKey("expanded_order")
+        val EXPANDED_SPANS = stringPreferencesKey("expanded_spans")
         val TILE_SPANS = stringPreferencesKey("tile_spans")
         val ENTITY_ICONS = stringPreferencesKey("entity_icons")
     }

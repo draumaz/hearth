@@ -144,6 +144,7 @@ fun EntityTile(
     minHeight: Dp = 84.dp,
     liveLevel: Float? = null,
     layout: TileLayout = TileLayout.Row,
+    roomy: Boolean = false,
     customGlyph: String? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -495,10 +496,16 @@ fun EntityTile(
             ),
         contentAlignment = if (layout == TileLayout.Compact) Alignment.Center else Alignment.CenterStart,
     ) {
+        val badgeSize = when {
+            !roomy || layout == TileLayout.Compact -> 46.dp
+            layout == TileLayout.Stacked -> 72.dp
+            else -> 60.dp
+        }
+        val glyphSize = badgeSize * .52f
         val badgeView = @Composable {
             Box(
                 Modifier
-                    .size(46.dp)
+                    .size(badgeSize)
                     .onPlaced { placed[1] = it }
                     .drawBehind {
                         blooms.forEach { b ->
@@ -528,13 +535,13 @@ fun EntityTile(
                     label = "tileIcon",
                 ) { icon ->
                     if (icon.isDoor) {
-                        DoorIcon(shown?.doorOpen == true, onBadge, Modifier.size(24.dp))
+                        DoorIcon(shown?.doorOpen == true, onBadge, Modifier.size(glyphSize))
                     } else if (entity?.kind == EntityKind.Light) {
-                        BulbIcon(icon, level = { level }, ink = onBadge, modifier = Modifier.size(24.dp))
+                        BulbIcon(icon, level = { level }, ink = onBadge, modifier = Modifier.size(glyphSize))
                     } else {
                         Icon(
                             icon, null, tint = onBadge,
-                            modifier = Modifier.size(24.dp).lockSwing(swing),
+                            modifier = Modifier.size(glyphSize).lockSwing(swing),
                         )
                     }
                 }
@@ -544,7 +551,7 @@ fun EntityTile(
             Column(Modifier.fillMaxWidth()) {
                 Text(
                     entity?.name ?: entityId,
-                    style = MaterialTheme.typography.titleSmallEmphasized,
+                    style = if (roomy) MaterialTheme.typography.titleMediumEmphasized else MaterialTheme.typography.titleSmallEmphasized,
                     color = content,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,

@@ -98,7 +98,7 @@ fun FavouritesGrid(
     val density = LocalDensity.current
     val haptics = rememberHaptics()
     val gap = 14.dp
-    val rowHeight = if (roomy) 112.dp else 92.dp
+    val rowHeight = if (roomy) 96.dp else 92.dp
     val minColumn = if (roomy) 220.dp else 164.dp
 
     // A tile being moved (lifted stays set while it settles back into place after the drop).
@@ -113,7 +113,7 @@ fun FavouritesGrid(
     var resizeStart by remember { mutableStateOf(IntSize.Zero) }
     // Holds a freshly released resize span until DataStore emits the persisted value, avoiding a
     // 1-2 frame snap-back flash.
-    val optimisticSpans = remember { androidx.compose.runtime.mutableStateMapOf<String, TileSpan>() }
+    val optimisticSpans = remember(roomy) { androidx.compose.runtime.mutableStateMapOf<String, TileSpan>() }
     LaunchedEffect(spans) {
         optimisticSpans.entries.removeAll { (k, v) -> spans[k] == v }
     }
@@ -128,7 +128,8 @@ fun FavouritesGrid(
         val columns = baseColumns * 2
         val cellPx = (widthPx - gapPx * (columns - 1)).toFloat() / columns
 
-        fun spanOf(id: String) = if (id == resizing) resizeSpan else optimisticSpans[id] ?: currentSpans[id] ?: TileSpan.Default
+        fun spanOf(id: String) = if (id == resizing) resizeSpan else optimisticSpans[id] ?: currentSpans[id]
+            ?: if (roomy) expandedSpan(id, columns) else TileSpan.Default
         fun rectOf(c: TileCell): IntRect {
             val left = (c.x * (cellPx + gapPx)).roundToInt()
             val top = c.y * (rowPx + gapPx)

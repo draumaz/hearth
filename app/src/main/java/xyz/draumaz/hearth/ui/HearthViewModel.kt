@@ -304,7 +304,8 @@ class HearthViewModel(private val app: HearthApp) : ViewModel() {
     }
 
     fun setPinned(ids: List<String>) = viewModelScope.launch { store.setPinned(ids) }
-    fun setTileSpan(id: String, span: xyz.draumaz.hearth.data.TileSpan?) = viewModelScope.launch { store.setTileSpan(id, span) }
+    fun setExpandedOrder(ids: List<String>) = viewModelScope.launch { store.setExpandedOrder(ids) }
+    fun setTileSpan(id: String, span: xyz.draumaz.hearth.data.TileSpan?, expanded: Boolean) = viewModelScope.launch { store.setTileSpan(id, span, expanded) }
     fun setEntityIcon(id: String, glyph: String?) = viewModelScope.launch {
         store.setEntityIcon(id, glyph)
         settings.value?.qsTiles.orEmpty().forEach { (slot, entityId) ->

@@ -15,6 +15,10 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.gestures.rememberTransformableState
@@ -119,7 +123,7 @@ private fun rememberResumed(): Boolean {
  * The home page's big view: one card per camera, swiped through. The current card refreshes
  * its still every [refreshSec]; its neighbours keep their last frame and sit back, slightly
  * smaller and dimmer, until swiped to. [fill] makes it as tall as it's given (the pane beside the
- * favourites on a wide window), cropping the picture rather than leaving space below.
+ * favourites on a wide window), with a live thumbnail strip below when multiple cameras are selected.
  */
 @Composable
 fun CameraHero(
@@ -149,6 +153,7 @@ fun CameraHero(
     val glowStrength by androidx.compose.animation.core.animateFloatAsState(tone?.strength ?: 0f, tween(900), label = "camGlowStrength")
     val glowPaint = remember { android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG) }
     val side = if (fill) 0.dp else 20.dp
+    val scope = rememberCoroutineScope()
     Column(modifier) {
         HorizontalPager(
             state = pager,
@@ -177,7 +182,8 @@ fun CameraHero(
         ) { page ->
             val camera = cameras[page]
             Box(
-                Modifier
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
                     .then(
                         if (fill) Modifier.fillMaxSize()
                         else Modifier.fillMaxWidth().layout { measurable, constraints ->
@@ -198,6 +204,7 @@ fun CameraHero(
                 CameraPage(
                     camera = camera,
                     vm = vm,
+                    pane = fill,
                     onTone = { tones[camera.entityId] = it },
                     visible = expandedId != camera.entityId,
                     live = pager.currentPage == page && expandedId == null,
@@ -207,7 +214,11 @@ fun CameraHero(
                 )
             }
         }
-        if (cameras.size > 1) {
+        if (fill && cameras.size > 1) {
+            CameraStrip(cameras, pager.currentPage, vm, refreshSec, expandedId == null) { page ->
+                scope.launch { pager.animateScrollToPage(page) }
+            }
+        } else if (cameras.size > 1) {
             Spacer(Modifier.height(10.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
                 repeat(cameras.size) { i ->
@@ -226,12 +237,70 @@ fun CameraHero(
     }
 }
 
+@Composable
+private fun CameraStrip(
+    cameras: List<EntityState>, selected: Int, vm: HearthViewModel,
+    refreshSec: Int, active: Boolean, select: (Int) -> Unit,
+) {
+    val list = rememberLazyListState()
+    val resumed = rememberResumed()
+    val accent = MaterialTheme.colorScheme.primary
+    LaunchedEffect(selected, cameras.size) {
+        val layout = list.layoutInfo
+        if (layout.visibleItemsInfo.none {
+                it.index == selected && it.offset >= 0 && it.offset + it.size <= layout.viewportEndOffset
+            }) list.animateScrollToItem(selected.coerceIn(cameras.indices))
+    }
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(top = 12.dp)) {
+        val gap = 12.dp
+        val width = ((maxWidth + gap) / cameras.size - gap).coerceIn(120.dp, 180.dp)
+        LazyRow(
+            state = list, modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(gap, Alignment.CenterHorizontally),
+        ) {
+            items(cameras.size, key = { cameras[it].entityId }) { index ->
+                val camera = cameras[index]
+                val id = camera.entityId
+                val current = index == selected
+                // Only visible neighbours poll. Keep these small stills out of the hero cache.
+                var preview by remember(id) { mutableStateOf<ImageBitmap?>(null) }
+                val hero = vm.cameraFrames[id]
+                LaunchedEffect(id, current, resumed, active, refreshSec) {
+                    if (!active || !resumed || current) return@LaunchedEffect
+                    while (true) {
+                        vm.cameraSnapshot(id, 360)?.let { preview = it }
+                        delay(refreshSec.coerceAtLeast(5) * 1000L)
+                    }
+                }
+                val shape = if (current) RoundedCornerShape(32.dp, 12.dp, 32.dp, 12.dp) else RoundedCornerShape(20.dp)
+                Column(
+                    Modifier.width(width).clip(shape)
+                        .background(if (current) accent else MaterialTheme.colorScheme.surfaceContainerHigh)
+                        .selectable(current, onClick = { select(index) })
+                        .padding(3.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Box(Modifier.fillMaxWidth().height(78.dp).clip(shape), contentAlignment = Alignment.Center) {
+                        val image = if (current) hero ?: preview else preview ?: hero
+                        if (image != null) Image(image, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                        else Icon(Icons.Rounded.VideocamOff, null)
+                    }
+                    Text(camera.name, style = MaterialTheme.typography.labelMedium,
+                        color = if (current) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(8.dp))
+                }
+            }
+        }
+    }
+}
+
 /** Out of the Column's scope, so this is the plain AnimatedVisibility rather than ColumnScope's. */
 @Composable
 private fun CameraPage(
     camera: EntityState,
     vm: HearthViewModel,
     onTone: (FrameTone) -> Unit,
+    pane: Boolean,
     visible: Boolean,
     live: Boolean,
     refreshSec: Int,
@@ -243,7 +312,7 @@ private fun CameraPage(
         enter = fadeIn(ExpressiveSprings.defaultEffects()),
         exit = fadeOut(ExpressiveSprings.fastEffects()),
     ) {
-        CameraCard(camera, vm, live, refreshSec, onClick, onLongPress, Modifier.sharedCamera(camera.entityId, this), onTone)
+        CameraCard(camera, vm, live, refreshSec, onClick, onLongPress, Modifier.sharedCamera(camera.entityId, this), onTone, pane)
     }
 }
 
@@ -269,7 +338,8 @@ private fun CameraCard(
     onClick: () -> Unit,
     onLongPress: () -> Unit,
     modifier: Modifier = Modifier,
-    onTone: (FrameTone) -> Unit = {},
+    onTone: (FrameTone) -> Unit,
+    pane: Boolean,
 ) {
     val resumed = rememberResumed()
     val frame = vm.cameraFrames[camera.entityId]
@@ -286,7 +356,7 @@ private fun CameraCard(
     LaunchedEffect(camera.entityId, live && resumed, refreshSec) {
         // A neighbouring page fetches one frame so it isn't blank when swiped to, then idles.
         if (!(live && resumed)) {
-            if (vm.cameraFrames[camera.entityId] == null) {
+            if (!pane && resumed && vm.cameraFrames[camera.entityId] == null) {
                 vm.cameraSnapshot(camera.entityId, widthPx)?.let { vm.cameraFrames[camera.entityId] = it }
             }
             return@LaunchedEffect

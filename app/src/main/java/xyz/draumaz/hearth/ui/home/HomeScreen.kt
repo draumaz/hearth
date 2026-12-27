@@ -166,7 +166,8 @@ fun HomeScreen(
     val haptics = rememberHaptics()
     val tempUnit = config?.temperatureUnit ?: "°C"
 
-    val pinned = settings?.pinned.orEmpty()
+    val phoneOrder = settings?.pinned.orEmpty()
+    val pinned = if (roomy) expandedOrder(phoneOrder, settings?.expandedOrder.orEmpty()) else phoneOrder
     var editing by remember { mutableStateOf(false) }
     var adding by remember { mutableStateOf(false) }
     var pickingIconFor by remember { mutableStateOf<String?>(null) }
@@ -184,7 +185,7 @@ fun HomeScreen(
     androidx.activity.compose.BackHandler(enabled = editing) { editing = false }
     // Everything taken off: nothing left to arrange.
     LaunchedEffect(pinned.isEmpty()) { if (pinned.isEmpty() && settings?.pinned != null) editing = false }
-    var order by remember(pinned) { mutableStateOf(pinned) }
+    var order by remember(roomy, pinned) { mutableStateOf(pinned) }
 
     val hasCameras = showCameras && rememberHomeCameras(vm).isNotEmpty()
 
@@ -303,13 +304,13 @@ fun HomeScreen(
             item(key = FavouritesKey, span = { GridItemSpan(maxLineSpan) }) {
                 FavouritesGrid(
                     order = order,
-                    spans = settings?.tileSpans.orEmpty(),
+                    spans = if (roomy) settings?.expandedSpans.orEmpty() else settings?.tileSpans.orEmpty(),
                     editing = editing,
                     roomy = roomy,
                     onReorder = { order = it },
-                    onReorderDone = { vm.setPinned(order) },
-                    onResize = vm::setTileSpan,
-                    onRemove = { id -> order = order - id; vm.setPinned(order) },
+                    onReorderDone = { if (roomy) vm.setExpandedOrder(order) else vm.setPinned(order) },
+                    onResize = { id, span -> vm.setTileSpan(id, span, roomy) },
+                    onRemove = { id -> order = order - id; vm.setPinned(phoneOrder - id) },
                     removeLabel = { id -> "Remove ${entities[id]?.name ?: id}" },
                     onTapTile = { id -> if (entities[id] != null) pickingIconFor = id },
                     addTile = { modifier ->
@@ -338,7 +339,8 @@ fun HomeScreen(
                         onScrub = { e, v, final -> if (e.kind == EntityKind.Fan) vm.setFanSpeed(e, v, final) else vm.setBrightness(e, v, final) },
                         editing = editing,
                         selected = id == selected,
-                        minHeight = if (roomy) 112.dp else 92.dp,
+                        minHeight = if (roomy) 96.dp else 92.dp,
+                        roomy = roomy,
                         liveLevel = vm.dragLevels[id],
                         layout = layout,
                         customGlyph = settings?.entityIcons?.get(id),

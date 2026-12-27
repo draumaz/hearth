@@ -40,3 +40,15 @@ fun packTiles(ids: List<String>, columns: Int, span: (String) -> TileSpan): Map<
 
 /** How many rows [cells] fill. */
 fun rowsOf(cells: Collection<TileCell>): Int = cells.maxOfOrNull { it.y + it.h } ?: 0
+
+// Both layouts share membership. Unpinning on either side removes a device from both.
+internal fun expandedOrder(pinned: List<String>, saved: List<String>): List<String> {
+    val remaining = pinned.toMutableSet()
+    return saved.filter { remaining.remove(it) } + remaining
+}
+
+internal fun expandedSpan(id: String, columns: Int): TileSpan = when (id.substringBefore('.')) {
+    "lock" -> TileSpan(columns, 1)
+    "light", "fan" -> if (columns >= 4) TileSpan(2, 2) else TileSpan.Default
+    else -> TileSpan.Default
+}
