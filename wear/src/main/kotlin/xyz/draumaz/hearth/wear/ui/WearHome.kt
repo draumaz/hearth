@@ -1,8 +1,9 @@
 package xyz.draumaz.hearth.wear.ui
 
 import android.animation.ValueAnimator
-import android.graphics.drawable.Animatable
+import android.graphics.drawable.Animatable as DrawableAnimation
 import android.widget.ImageView
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Image
@@ -31,6 +32,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -63,6 +65,7 @@ import androidx.wear.compose.material3.Icon
 import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.ScreenScaffold
 import androidx.wear.compose.material3.Text
+import kotlinx.coroutines.launch
 import xyz.draumaz.hearth.shared.EntityStatesSnapshot
 import xyz.draumaz.hearth.shared.HaEntityConfig
 import xyz.draumaz.hearth.shared.HaEntityState
@@ -86,9 +89,10 @@ internal fun WearHome(
     snapshot: EntityStatesSnapshot,
     phoneReachable: Boolean?,
     refreshing: Boolean,
+    locksReady: Boolean,
     onOpenCamera: () -> Unit,
     onRefresh: () -> Unit,
-    onTap: (HaEntityConfig) -> Unit,
+    onTap: (HaEntityConfig, HaEntityState?) -> Unit,
     onLevel: (String, Int) -> Unit,
 ) {
     val list = rememberTransformingLazyColumnState()
@@ -156,10 +160,11 @@ internal fun WearHome(
                 } else {
                     items(config.selectedEntities.size, key = { config.selectedEntities[it].entityId }) { index ->
                         val entity = config.selectedEntities[index]
+                        val shown = snapshot.stateFor(entity.entityId).takeIf { locksReady || entity.domain != "lock" }
                         ControlRow(
-                            entity, snapshot.stateFor(entity.entityId), index,
+                            entity, shown, index,
                             enabled = !offline,
-                            onClick = { onTap(entity) },
+                            onClick = { onTap(entity, shown) },
                             onAdjust = { editing = entity.entityId },
                         )
                     }
@@ -247,8 +252,19 @@ private fun ControlRow(
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
     val scale by animateFloatAsState(if (pressed) .88f else 1f, spring(.54f, 520f), label = "Control press")
+    val pulse = remember(entity.entityId) { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    val container = if (active) lerp(Color(0xFF141212), accent, .20f) else Surface
     Button(
-        onClick = onClick,
+        onClick = {
+            if (ValueAnimator.areAnimatorsEnabled()) {
+                scope.launch {
+                    pulse.snapTo(1f)
+                    pulse.animateTo(0f, spring(.42f, 360f))
+                }
+            }
+            onClick()
+        },
         onLongClick = onAdjust.takeIf { state?.levelPercent != null },
         onLongClickLabel = state?.levelPercent?.let {
             if (entity.domain == "fan") "Adjust speed" else "Adjust brightness"
@@ -259,15 +275,18 @@ private fun ControlRow(
             .graphicsLayer { alpha = if (available) 1f else .65f },
         shape = RoundedCornerShape(if (active) 18.dp else 27.dp),
         colors = ButtonDefaults.buttonColors(
-            containerColor = if (active) lerp(Color(0xFF141212), accent, .20f) else Surface,
-            disabledContainerColor = Surface,
+            containerColor = container,
+            disabledContainerColor = if (enabled) container else Surface,
         ),
         contentPadding = PaddingValues(horizontal = 9.dp, vertical = 5.dp),
     ) {
         Box(
-            Modifier.size(38.dp).graphicsLayer {
-                scaleX = scale
-                scaleY = scale
+            Modifier.size(38.dp).drawBehind {
+                val brightness = pulse.value.coerceIn(0f, 1f)
+                if (brightness > 0f) drawCircle(accent, radius = size.minDimension * .60f, alpha = .38f * brightness)
+            }.graphicsLayer {
+                scaleX = scale * (1f - .16f * pulse.value)
+                scaleY = scaleX
             },
             contentAlignment = Alignment.Center,
         ) {
@@ -315,7 +334,7 @@ private fun ControlIcon(face: ControlFace, tint: Color) {
                     else -> frames.still
                 }
                 view.setImageResource(drawable)
-                (view.drawable as? Animatable)?.start()
+                (view.drawable as? DrawableAnimation)?.start()
                 view.tag = face
             }
             view.setColorFilter(tint.toArgb())

@@ -7,6 +7,7 @@ import androidx.activity.compose.setContent
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -23,13 +24,13 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import xyz.draumaz.hearth.shared.EntityActionRequest
 import xyz.draumaz.hearth.shared.LevelRequest
 import xyz.draumaz.hearth.wear.data.WearLocalStore
 import xyz.draumaz.hearth.wear.relay.PhoneRelayClient
 import xyz.draumaz.hearth.wear.ui.CameraLiveActivity
 import xyz.draumaz.hearth.wear.ui.WearHaptics
 import xyz.draumaz.hearth.wear.ui.WearHome
+import xyz.draumaz.hearth.wear.ui.actionFor
 import xyz.draumaz.hearth.wear.ui.canRun
 
 class MainActivity : ComponentActivity() {
@@ -53,6 +54,7 @@ private fun HomeRoute(relay: PhoneRelayClient, onOpenCamera: () -> Unit) {
     val config by WearLocalStore.configFlow.collectAsStateWithLifecycle()
     val snapshot by WearLocalStore.statesFlow.collectAsStateWithLifecycle()
     var phoneReachable by remember { mutableStateOf<Boolean?>(null) }
+    var confirmedAfter by remember { mutableLongStateOf(Long.MAX_VALUE) }
     var refreshing by remember { mutableStateOf(false) }
 
     suspend fun refresh(syncConfig: Boolean) {
@@ -75,10 +77,12 @@ private fun HomeRoute(relay: PhoneRelayClient, onOpenCamera: () -> Unit) {
 
     LaunchedEffect(lifecycle, relay) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            confirmedAfter = Long.MAX_VALUE
             withContext(Dispatchers.IO) {
                 WearLocalStore.ensureLoaded(context)
-                relay.hydrateFromDataClient()
+                relay.hydrateFromDataClient(includeCamera = false)
             }
+            confirmedAfter = WearLocalStore.statesFlow.value.updatedAtEpochMs
             var first = true
             while (isActive) {
                 // Renew the phone's 45-second live window only while looking at Home.
@@ -109,6 +113,7 @@ private fun HomeRoute(relay: PhoneRelayClient, onOpenCamera: () -> Unit) {
 
     WearHome(
         config, snapshot, phoneReachable, refreshing,
+        locksReady = snapshot.updatedAtEpochMs > confirmedAfter && snapshot.error == null,
         onOpenCamera = onOpenCamera,
         onRefresh = {
             WearHaptics.playToggle(context, turningOn = true, isMomentary = true)
@@ -118,15 +123,15 @@ private fun HomeRoute(relay: PhoneRelayClient, onOpenCamera: () -> Unit) {
             levels[id] = percent
             updates.trySend(Unit)
         },
-        onTap = tap@{ entity ->
-            val state = WearLocalStore.statesFlow.value.stateFor(entity.entityId)
+        onTap = tap@{ entity, state ->
             if (!entity.canRun(state)) return@tap
             WearHaptics.playToggle(context, state?.isOn != true, entity.isMomentary)
-            if (!entity.isMomentary) WearLocalStore.applyOptimisticToggle(context, entity.entityId)
+            val predict = !entity.isMomentary && entity.domain != "lock"
+            if (predict) WearLocalStore.applyOptimisticToggle(context, entity.entityId)
             scope.launch {
-                val sent = relay.sendEntityAction(EntityActionRequest(entity.entityId, entity.domain, state?.state))
+                val sent = relay.sendEntityAction(entity.actionFor(state))
                 phoneReachable = sent
-                if (!sent && !entity.isMomentary) WearLocalStore.revertOptimisticToggle(context, "Phone unreachable")
+                if (!sent && predict) WearLocalStore.revertOptimisticToggle(context, "Phone unreachable")
             }
         },
     )

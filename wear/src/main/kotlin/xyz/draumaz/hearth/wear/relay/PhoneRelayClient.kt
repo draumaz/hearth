@@ -53,7 +53,7 @@ class PhoneRelayClient(context: Context) {
      * Pulls any already-synced DataItems from Google Play Services DataClient
      * (useful on first launch or after reboot).
      */
-    suspend fun hydrateFromDataClient() {
+    suspend fun hydrateFromDataClient(includeCamera: Boolean = true) {
         relayResult {
             val buffer = dataClient.getDataItems("wear://*${DataLayerPaths.DATA_CONFIG}".toUri()).await()
             buffer.use { items ->
@@ -78,6 +78,8 @@ class PhoneRelayClient(context: Context) {
                 }
             }
         }
+        // Controls must not wait behind a Bluetooth camera asset download.
+        if (!includeCamera) return
         relayResult {
             val buffer = dataClient.getDataItems("wear://*${DataLayerPaths.DATA_CAMERA_FRAME}".toUri()).await()
             buffer.use { items ->
@@ -112,7 +114,9 @@ class PhoneRelayClient(context: Context) {
 
     suspend fun sendEntityAction(request: EntityActionRequest): Boolean {
         val bytes = WatchJson.encodeToString(request).toByteArray(Charsets.UTF_8)
-        return sendCommand(DataLayerPaths.CMD_ENTITY_ACTION, bytes)
+        val path = if (request.entityId.startsWith("lock.")) DataLayerPaths.CMD_LOCK_ACTION
+            else DataLayerPaths.CMD_ENTITY_ACTION
+        return sendCommand(path, bytes)
     }
 
     suspend fun requestCameraFrame(

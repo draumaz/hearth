@@ -13,12 +13,12 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import xyz.draumaz.hearth.HearthApp
 import xyz.draumaz.hearth.ha.ConnectionState
+import xyz.draumaz.hearth.ha.KeepAlive
 import xyz.draumaz.hearth.ha.quickAction
 import xyz.draumaz.hearth.ha.setLevel
 import xyz.draumaz.hearth.shared.CameraFrameMeta
@@ -50,6 +50,8 @@ class WatchBridge(private val app: HearthApp) {
 
     private var lastConfig: WatchConfig? = null
     private val configLock = Mutex()
+    private val stateLock = Mutex()
+    private var lastSnapshotMs = 0L
 
     private var release: (() -> Unit)? = null
     private var windowJob: Job? = null
@@ -103,10 +105,11 @@ class WatchBridge(private val app: HearthApp) {
                         link.sendPong(sourceNodeId)
                         currentConfig()?.let { pushConfig(it, force = true) }
                     }
-                    DataLayerPaths.CMD_REFRESH_STATES -> {
+                    DataLayerPaths.CMD_REFRESH_STATES -> KeepAlive.during(app) {
                         if (goLive()) pushStates() else pushStates(error = notReady())
                     }
-                    DataLayerPaths.CMD_ENTITY_ACTION -> act(data.toString(Charsets.UTF_8))
+                    DataLayerPaths.CMD_ENTITY_ACTION, DataLayerPaths.CMD_LOCK_ACTION ->
+                        KeepAlive.during(app) { act(data.decodeToString(), path == DataLayerPaths.CMD_LOCK_ACTION) }
                     DataLayerPaths.CMD_REQUEST_CAMERA_FRAME -> frame(data.toString(Charsets.UTF_8), sourceNodeId)
                 }
             } catch (e: CancellationException) {
@@ -141,14 +144,13 @@ class WatchBridge(private val app: HearthApp) {
             windowJob?.cancel()
             windowJob = scope.launch {
                 val follow = launch {
-                    ha.entities
-                        .map { entities ->
-                            val ids = watchEntityIds(app.settings.settings.first())
-                            ids.map { id -> entities[id]?.let { Triple(id, it.state, it.watchLevel()) } }
-                        }
+                    combine(ha.entities, ha.connection, app.settings.settings) { entities, connection, settings ->
+                        if (connection !is ConnectionState.Connected) null
+                        else watchEntityIds(settings).map { entities[it] }
+                    }
                         .distinctUntilChanged()
                         .debounce(120)
-                        .collect { pushStates() }
+                        .collect { if (it != null) pushStates() }
                 }
                 delay(LiveWindowMs)
                 follow.cancel()
@@ -166,16 +168,21 @@ class WatchBridge(private val app: HearthApp) {
         else -> (ha.connection.value as? ConnectionState.Failed)?.message ?: "Couldn't reach Home Assistant"
     }
 
-    private suspend fun pushStates(error: String? = null) {
-        val entities = ha.entities.value
+    // Refresh replies and live changes share one ordered stream. Never stamp the
+    // previous session's cached states as fresh while reconnecting.
+    private suspend fun pushStates(error: String? = null): Unit = stateLock.withLock {
         val ids = watchEntityIds(app.settings.settings.first())
+        val connected = ha.connection.value is ConnectionState.Connected
+        if (!connected && error == null) return@withLock
+        val entities = ha.entities.value
+        lastSnapshotMs = maxOf(System.currentTimeMillis(), lastSnapshotMs + 1)
         val snapshot = EntityStatesSnapshot(
             // With no session, an error-only snapshot: the watch keeps what it had and says why.
-            states = if (error != null && ha.connection.value !is ConnectionState.Connected) emptyList()
+            states = if (!connected) emptyList()
             else ids.mapNotNull { id ->
                 entities[id]?.watchState()
             },
-            updatedAtEpochMs = System.currentTimeMillis(),
+            updatedAtEpochMs = lastSnapshotMs,
             error = error,
         )
         link.pushEntityStates(snapshot).onFailure { Log.w(TAG, "State push failed", it) }
@@ -192,13 +199,23 @@ class WatchBridge(private val app: HearthApp) {
         }
     }
 
-    private suspend fun act(json: String) {
+    private suspend fun act(json: String, lockAction: Boolean) {
         val request = runCatching { WatchJson.decodeFromString<EntityActionRequest>(json) }.getOrNull() ?: return
         if (!goLive()) {
             pushStates(error = notReady())
             return
         }
-        val result = ha.quickAction(request.entityId, request.currentState)
+        val id = request.entityId
+        if (id !in watchEntityIds(app.settings.settings.first())) return pushStates("Control unavailable")
+        if (id.startsWith("lock.") || lockAction) {
+            // Legacy taps did not capture what the user saw. Refresh without moving the door.
+            val service = if (lockAction) request.lockService(ha.entities.value[id]) else null
+            if (service == null) return pushStates()
+            val result = ha.call("lock", service, listOf(id))
+            pushStates(if (result.isFailure) result.exceptionOrNull()?.message ?: "Lock request failed" else null)
+            return
+        }
+        val result = ha.quickAction(id, request.currentState)
         // Success shows up through the live window; a failure is reported with the real states.
         result.exceptionOrNull()?.let { pushStates(error = it.message ?: "Home Assistant refused that") }
     }

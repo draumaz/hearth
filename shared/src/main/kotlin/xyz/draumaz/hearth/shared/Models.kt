@@ -101,6 +101,7 @@ data class EntityActionRequest(
     val entityId: String,
     val domain: String = entityId.substringBefore('.', ""),
     val currentState: String? = null,
+    val observedLockUpdateMs: Long? = null,
 )
 
 @Serializable

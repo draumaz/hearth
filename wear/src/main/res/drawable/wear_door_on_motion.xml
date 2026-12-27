@@ -21,4 +21,22 @@
             </set>
         </aapt:attr>
     </target>
+    <target android:name="door">
+        <aapt:attr name="android:animation">
+            <set android:ordering="sequentially">
+                <objectAnimator android:propertyName="scaleY" android:valueType="floatType"
+                    android:duration="48" android:valueFrom="1" android:valueTo="0.925" />
+                <objectAnimator android:propertyName="scaleY" android:valueType="floatType"
+                    android:duration="48" android:valueFrom="0.925" android:valueTo="1" />
+                <objectAnimator android:propertyName="scaleY" android:valueType="floatType"
+                    android:duration="264" android:valueFrom="1" android:valueTo="1" />
+                <objectAnimator android:propertyName="scaleY" android:valueType="floatType"
+                    android:duration="48" android:valueFrom="1" android:valueTo="1.075" />
+                <objectAnimator android:propertyName="scaleY" android:valueType="floatType"
+                    android:duration="72" android:valueFrom="1.075" android:valueTo="0.991" />
+                <objectAnimator android:propertyName="scaleY" android:valueType="floatType"
+                    android:duration="48" android:valueFrom="0.991" android:valueTo="1" />
+            </set>
+        </aapt:attr>
+    </target>
 </animated-vector>

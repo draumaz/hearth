@@ -54,17 +54,7 @@ class PhoneDataListenerService : WearableListenerService() {
                     val json = dataMap.getString(DataLayerPaths.KEY_JSON) ?: continue
                     runCatching { WatchJson.decodeFromString<EntityStatesSnapshot>(json) }
                         .onSuccess { incoming ->
-                            val snap = WearLocalStore.mergeIncoming(appCtx, incoming)
-                            val prev = WearLocalStore.readStates(appCtx)
-                            val statesUnchanged = prev.states.size == snap.states.size &&
-                                prev.states.zip(snap.states).all { (a, b) ->
-                                    a.entityId == b.entityId && a.state.equals(b.state, ignoreCase = true)
-                                }
-                            WearLocalStore.saveStates(appCtx, snap)
-                            // The tile always renders from the store, so an unchanged snapshot needs
-                            // no redraw. Skipping it also keeps the tile's render-time refresh from
-                            // looping (render -> refresh -> identical reply -> render ...).
-                            if (!statesUnchanged) {
+                            if (WearLocalStore.saveStatesIfNewer(appCtx, incoming)) {
                                 requestControlsTileUpdate()
                             }
                         }

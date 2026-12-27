@@ -24,6 +24,8 @@ object DataLayerPaths {
     const val CMD_REFRESH_STATES = "/hearth/v1/cmd/refresh_states"
     // Separate from entity_action so older phones never interpret a level as a toggle.
     const val CMD_SET_LEVEL = "/hearth/v1/cmd/set_level"
+    // An older relay must never interpret a lock request as a live-state toggle.
+    const val CMD_LOCK_ACTION = "/hearth/v1/cmd/lock_action"
     const val CMD_ENTITY_ACTION = "/hearth/v1/cmd/entity_action"
     const val CMD_REQUEST_CAMERA_FRAME = "/hearth/v1/cmd/request_camera_frame"
     const val CMD_PING = "/hearth/v1/cmd/ping"

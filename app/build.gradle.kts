@@ -124,10 +124,15 @@ abstract class GenerateTileIcons : DefaultTask() {
         val dir = output.get().asFile.resolve("drawable").apply { mkdirs() }
         val ns = """xmlns:android="http://schemas.android.com/apk/res/android""""
         fun sequence(name: String, steps: Int, duration: Int, draw: (Double, Double) -> String) {
-            fun frame(i: Int, t: Double, bounce: Double = 0.0) {
+            fun frame(i: Int, t: Double, bounce: Double = 0.0, stretch: Double = bounce) {
+                val body = draw(t, bounce)
+                // Keep the threshold planted as the door compresses and rebounds.
+                val icon = if (name == "door") {
+                    """<group android:pivotY="21" android:scaleY="${1 + 0.075 * stretch}">$body</group>"""
+                } else body
                 dir.resolve("qs_${name}_$i.xml").writeText(
                     """<vector $ns android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
-                       ${draw(t, bounce)}
+                       ${icon}
                        </vector>"""
                 )
             }
@@ -152,7 +157,19 @@ abstract class GenerateTileIcons : DefaultTask() {
                     frame(id, end, if (state == "on") amount else -amount)
                     id
                 }
-                frames("_motion", order + tail + order.last)
+                // The swing frames are shared in reverse. Only the first three moving
+                // frames need direction-specific copies for the wind-up.
+                val swing = if (name == "door") {
+                    val start = steps + 1 + 2 * recoil.size + if (state == "on") 0 else 3
+                    order.mapIndexed { index, source ->
+                        if (index !in 1..3) return@mapIndexed source
+                        val id = start + index - 1
+                        val amount = if (index == 2) 1.0 else 0.5
+                        frame(id, source.toDouble() / steps, stretch = if (state == "on") -amount else amount)
+                        id
+                    }
+                } else order.toList()
+                frames("_motion", swing + tail + order.last)
             }
         }
 

@@ -19,6 +19,20 @@ class ControlMotionTest {
         }
     }
 
+    @Test fun lockTapsKeepTheShownDoorUntilThePhoneReportsMovement() {
+        val lock = HaEntityConfig("lock.front", "Front", glyph = "door")
+        fun face(state: String) = lock.face(HaEntityState(lock.entityId, state))
+        val locked = face("locked")
+        val unlocked = face("unlocked")
+        assertEquals("door_off", locked.resource(null, true, true))
+        assertEquals("door_off", locked.resource(locked, true, true))
+        assertEquals("door_on_motion", face("unlocking").resource(locked, false, true))
+        assertEquals("door_on", unlocked.resource(face("unlocking"), false, true))
+        assertEquals("door_on", unlocked.resource(unlocked, true, true))
+        assertEquals("door_off_motion", locked.resource(unlocked, false, true))
+        assertEquals("door_off", locked.resource(unlocked, false, false))
+    }
+
     @Test fun motionMatchesTheSelectedIconAndOnlyKnownStateChanges() {
         val config = HaEntityConfig("light.room", "Room")
         val state = HaEntityState(config.entityId, "on")

@@ -28,7 +28,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
-import xyz.draumaz.hearth.shared.EntityActionRequest
 import xyz.draumaz.hearth.shared.EntityStatesSnapshot
 import xyz.draumaz.hearth.shared.HaEntityConfig
 import xyz.draumaz.hearth.shared.WatchConfig
@@ -36,6 +35,8 @@ import xyz.draumaz.hearth.wear.R
 import xyz.draumaz.hearth.wear.data.WearLocalStore
 import xyz.draumaz.hearth.wear.relay.PhoneRelayClient
 import xyz.draumaz.hearth.wear.ui.WearHaptics
+import xyz.draumaz.hearth.wear.ui.actionFor
+import xyz.draumaz.hearth.wear.ui.canRun
 
 /**
  * Wear OS Tile 1: Minimalist glyph-only Material 3 Expressive scallop buttons.
@@ -47,8 +48,6 @@ class ControlsTileService : TileService() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val relay by lazy { PhoneRelayClient(applicationContext) }
-
-    private var lastFaces = emptyMap<String, ControlFace>()
 
     // Legacy hosts deliver tile-enter events here.
     @Suppress("OVERRIDE_DEPRECATION")
@@ -79,7 +78,7 @@ class ControlsTileService : TileService() {
         val configBefore = WearLocalStore.readConfig(applicationContext)
         val hydrateBefore = WearLocalStore.readStates(applicationContext).states
         scope.launch {
-            relay.hydrateFromDataClient()
+            relay.hydrateFromDataClient(includeCamera = false)
             if (WearLocalStore.readConfig(applicationContext).controlsChangedSince(configBefore) ||
                 WearLocalStore.readStates(applicationContext).states != hydrateBefore
             ) {
@@ -94,42 +93,30 @@ class ControlsTileService : TileService() {
     override fun onTileRequest(requestParams: RequestBuilders.TileRequest): ListenableFuture<TileBuilders.Tile> {
         return CallbackToFutureAdapter.getFuture { completer ->
             val clickId = requestParams.currentState.lastClickableId
-            var justToggledEntityId: String? = null
+            var justTappedEntityId: String? = null
 
             if (clickId.startsWith(CLICK_TOGGLE_PREFIX)) {
-                val entityId = clickId.removePrefix(CLICK_TOGGLE_PREFIX)
-                justToggledEntityId = entityId
-
+                val id = clickId.removePrefix(CLICK_TOGGLE_PREFIX).substringBefore(':')
                 val cfg = WearLocalStore.readConfig(applicationContext)
-                val entityCfg = cfg.selectedEntities.firstOrNull { it.entityId == entityId }
-                val prevState = WearLocalStore.readStates(applicationContext).stateFor(entityId)
-                val wasOn = prevState?.isOn == true
-                val isMomentary = entityCfg?.isMomentary == true
-
-                // Immediate expressive haptic feedback on tap
-                WearHaptics.playToggle(
-                    context = applicationContext,
-                    turningOn = !wasOn,
-                    isMomentary = isMomentary,
-                )
-
-                if (entityCfg != null && !isMomentary) {
-                    WearLocalStore.applyOptimisticToggle(applicationContext, entityId)
+                val entity = cfg.selectedEntities.firstOrNull { it.entityId == id }
+                val snapshot = WearLocalStore.readStates(applicationContext)
+                val shown = snapshot.stateFor(id)
+                // A cached tile can stay onscreen after a newer snapshot reaches the store.
+                // Legacy lock buttons and stale renderings may refresh but never actuate.
+                if (!cfg.isHaConfigured || entity == null || !entity.canRun(shown) ||
+                    clickId != entity.clickId(shown) || (entity.domain == "lock" && snapshot.error != null)
+                ) {
+                    refreshFromPhone(minIntervalMs = 0)
                 } else {
-                    WearLocalStore.markOptimisticToggle()
-                }
-
-                // Fire phone relay asynchronously so onTileRequest returns instantaneously (<5ms)
-                // and the kinetic animation is never stalled or dropped waiting on Bluetooth/HA.
-                val actionReq = EntityActionRequest(
-                    entityId = entityId,
-                    domain = entityCfg?.domain ?: entityId.substringBefore('.', ""),
-                    currentState = prevState?.state,
-                )
-                scope.launch {
-                    val delivered = relay.sendEntityAction(actionReq)
-                    if (!delivered && WearLocalStore.revertOptimisticToggle(applicationContext, PHONE_UNREACHABLE)) {
-                        runCatching { getUpdater(applicationContext).requestUpdate(ControlsTileService::class.java) }
+                    val predict = !entity.isMomentary && entity.domain != "lock"
+                    justTappedEntityId = id
+                    WearHaptics.playToggle(applicationContext, shown?.isOn != true, entity.isMomentary)
+                    if (predict) WearLocalStore.applyOptimisticToggle(applicationContext, id)
+                    scope.launch {
+                        val delivered = relay.sendEntityAction(entity.actionFor(shown))
+                        if (!delivered && predict && WearLocalStore.revertOptimisticToggle(applicationContext, PHONE_UNREACHABLE)) {
+                            runCatching { getUpdater(applicationContext).requestUpdate(ControlsTileService::class.java) }
+                        }
                     }
                 }
             } else {
@@ -146,7 +133,7 @@ class ControlsTileService : TileService() {
             val motionEnabled = ValueAnimator.areAnimatorsEnabled()
             val supportsAvd = schema.major > 1 || schema.major == 1 && schema.minor >= 200
             val layout = buildMinimalistLayout(
-                config, snapshot, justToggledEntityId.takeIf { motionEnabled },
+                config, snapshot, justTappedEntityId.takeIf { motionEnabled },
                 device.screenWidthDp, device.screenHeightDp,
                 allowMotion = motionEnabled && supportsAvd,
             )
@@ -222,7 +209,7 @@ class ControlsTileService : TileService() {
     private fun buildMinimalistLayout(
         config: WatchConfig,
         snapshot: EntityStatesSnapshot,
-        justToggledEntityId: String?,
+        justTappedEntityId: String?,
         width: Int,
         height: Int,
         allowMotion: Boolean,
@@ -264,7 +251,7 @@ class ControlsTileService : TileService() {
         lastFaces = entities.associate { it.entityId to it.face(snapshot.stateFor(it.entityId)) }
         controlsGrid(entities.size, width, height).forEachIndexed { index, slot ->
             val entity = entities[index]
-            val tapped = entity.entityId == justToggledEntityId
+            val tapped = entity.entityId == justTappedEntityId
             val face = lastFaces.getValue(entity.entityId)
             // The root centres each wrapper. One-sided padding shifts its child
             // by half the padding while keeping the clickable bounds local.
@@ -318,7 +305,9 @@ class ControlsTileService : TileService() {
             isUnavailable -> COLOR_UNAVAILABLE
             else -> outline
         }
-        val prevScallopTint = if (isFilled) outline else accent
+        // Flash the existing lock shape without suggesting the opposite state.
+        val lock = entity.domain == "lock"
+        val prevScallopTint = if (lock) android.graphics.Color.WHITE else if (isFilled) outline else accent
 
         val glyphTint = when {
             isFilled -> ink
@@ -337,7 +326,7 @@ class ControlsTileService : TileService() {
             argb(scallopTint)
         }
 
-        val glyphTintProp = if (animateTint) {
+        val glyphTintProp = if (animateTint && !lock) {
             ColorBuilders.ColorProp.Builder(glyphTint)
                 .setDynamicValue(DynamicBuilders.DynamicColor.animate(prevGlyphTint, glyphTint, COLOR_ANIM_SPEC))
                 .build()
@@ -350,7 +339,7 @@ class ControlsTileService : TileService() {
                 ModifiersBuilders.Clickable.Builder()
                     .setMinimumClickableWidth(dp(targetDp))
                     .setMinimumClickableHeight(dp(targetDp))
-                    .setId("$CLICK_TOGGLE_PREFIX${entity.entityId}")
+                    .setId(entity.clickId(state))
                     .setOnClick(ActionBuilders.LoadAction.Builder().build())
                     .build(),
             )
@@ -439,9 +428,10 @@ class ControlsTileService : TileService() {
     }
 
     companion object {
-        private const val RESOURCES_VERSION = "controls_v7_color"
+        // The host may rebind the service between a tap and the phone reply.
+        private var lastFaces = emptyMap<String, ControlFace>()
+        private const val RESOURCES_VERSION = "controls_v8_door"
         private const val PHONE_UNREACHABLE = "Phone unreachable"
-        private const val CLICK_TOGGLE_PREFIX = "toggle:"
         private const val ENTER_REFRESH_MIN_INTERVAL_MS = 2_000L
         private const val RENDER_REFRESH_MIN_INTERVAL_MS = 20_000L
 

@@ -3,6 +3,7 @@ package xyz.draumaz.hearth.watch
 import xyz.draumaz.hearth.data.Settings
 import xyz.draumaz.hearth.ha.EntityState
 import xyz.draumaz.hearth.ha.double
+import xyz.draumaz.hearth.shared.EntityActionRequest
 import xyz.draumaz.hearth.shared.HaEntityState
 import kotlin.math.roundToInt
 import xyz.draumaz.hearth.shared.CameraQualityPreset
@@ -76,4 +77,16 @@ internal fun EntityState.watchState(): HaEntityState {
         levelPercent = watchLevel(),
         levelSteps = step?.let { (100 / it).roundToInt() } ?: 100,
     )
+}
+
+/** Match the exact lock observation, including a lock that changed twice since it was drawn. */
+internal fun EntityActionRequest.lockService(live: EntityState?): String? {
+    if (live == null || live.optimistic || live.domain != "lock" || live.entityId != entityId ||
+        domain != "lock" || currentState != live.state || (observedLockUpdateMs ?: 0L) <= 0L || observedLockUpdateMs != epochMs(live.lastUpdated)
+    ) return null
+    return when (currentState) {
+        "locked" -> "unlock"
+        "unlocked", "open" -> "lock"
+        else -> null
+    }
 }

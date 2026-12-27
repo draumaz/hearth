@@ -25,7 +25,9 @@ internal data class ControlFace(val entityId: String, val glyph: String, val act
         // A phone confirmation of the optimistic state must not replay the tap.
         val changed = previous != null && previous.entityId == entityId && previous.glyph == glyph &&
             previous.active != null && previous.active != active
-        return if (allowMotion && (tapped || changed)) "${id}_motion" else id
+        // The scallop acknowledges a lock tap immediately. Swing the door only on a reported change.
+        val animateTap = tapped && !entityId.startsWith("lock.")
+        return if (allowMotion && (animateTap || changed)) "${id}_motion" else id
     }
 }
 
@@ -36,4 +38,11 @@ internal fun HaEntityConfig.face(state: HaEntityState?): ControlFace {
         else -> state.isOn
     }
     return ControlFace(entityId, controlGlyph(active == true), active)
+}
+
+internal const val CLICK_TOGGLE_PREFIX = "toggle:"
+
+internal fun HaEntityConfig.clickId(shown: HaEntityState?): String {
+    val prefix = "$CLICK_TOGGLE_PREFIX$entityId"
+    return if (domain == "lock") "$prefix:${shown?.state}:${shown?.lastUpdatedEpochMs}" else prefix
 }

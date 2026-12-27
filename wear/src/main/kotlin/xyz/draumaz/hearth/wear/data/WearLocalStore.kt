@@ -50,7 +50,7 @@ object WearLocalStore {
 
     private const val PENDING_TOGGLE_WINDOW_MS = 30_000L
 
-    fun wasRecentlyToggled(withinMs: Long = 1_500L): Boolean =
+    private fun wasRecentlyToggled(withinMs: Long): Boolean =
         (System.currentTimeMillis() - lastOptimisticToggleEpochMs) < withinMs
 
     @Volatile
@@ -64,7 +64,7 @@ object WearLocalStore {
         true
     }
 
-    fun markOptimisticToggle() {
+    private fun markOptimisticToggle() {
         lastOptimisticToggleEpochMs = System.currentTimeMillis()
     }
 
@@ -113,71 +113,59 @@ object WearLocalStore {
             .getOrDefault(EntityStatesSnapshot())
     }
 
-    fun saveStates(context: Context, snapshot: EntityStatesSnapshot) {
+    private fun saveStates(context: Context, snapshot: EntityStatesSnapshot) {
         val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         prefs.edit { putString(KEY_STATES, WatchJson.encodeToString(snapshot)) }
         _statesFlow.value = snapshot
     }
 
     /**
-     * The phone sends error-only snapshots (no states) when Home Assistant is unreachable.
-     * Keep the last confirmed states in that case instead of blanking every button, and roll
-     * back any pending optimistic toggle, since the action could not have reached HA.
-     */
-    fun mergeIncoming(context: Context, incoming: EntityStatesSnapshot): EntityStatesSnapshot {
-        val base = takePreToggleSnapshot()
-        if (incoming.error == null || incoming.states.isNotEmpty()) return incoming
-        return (base ?: readStates(context)).copy(
-            updatedAtEpochMs = incoming.updatedAtEpochMs,
-            error = incoming.error,
-        )
-    }
-
-    /**
      * Restores the states from before any pending optimistic toggle (e.g. the phone could not
      * be reached to deliver the action). Returns true if anything was rolled back.
      */
+    @Synchronized
     fun revertOptimisticToggle(context: Context, error: String): Boolean {
         val base = takePreToggleSnapshot() ?: return false
-        saveStates(context, base.copy(updatedAtEpochMs = System.currentTimeMillis(), error = error))
+        saveStates(context, base.copy(error = error))
         // Let the reverted state redraw immediately instead of being treated as an echo of the tap.
         lastOptimisticToggleEpochMs = 0L
         return true
     }
 
     /** Pops the pre-toggle snapshot if it belongs to a toggle recent enough to still be pending. */
-    private fun takePreToggleSnapshot(): EntityStatesSnapshot? = synchronized(this) {
+    private fun takePreToggleSnapshot(): EntityStatesSnapshot? {
         val base = preToggleSnapshot
         preToggleSnapshot = null
-        base?.takeIf { wasRecentlyToggled(withinMs = PENDING_TOGGLE_WINDOW_MS) }
+        return base?.takeIf { wasRecentlyToggled(withinMs = PENDING_TOGGLE_WINDOW_MS) }
     }
 
-    /**
-     * Used when hydrating cached DataClient items so an older snapshot never
-     * clobbers a newer state or an in-flight optimistic toggle.
-     */
-    fun saveStatesIfNewer(context: Context, snapshot: EntityStatesSnapshot) {
-        if (wasRecentlyToggled(withinMs = 3_000L)) return
+    // Only phone versions participate in ordering. A watch prediction must never
+    // outrank a real update because of clock skew or hide changes to another device.
+    @Synchronized
+    fun saveStatesIfNewer(context: Context, snapshot: EntityStatesSnapshot): Boolean {
         val current = readStates(context)
-        if (snapshot.updatedAtEpochMs > current.updatedAtEpochMs) {
-            saveStates(context, mergeIncoming(context, snapshot))
-        }
-    }
-
-    fun applyOptimisticToggle(context: Context, entityId: String) {
-        val current = readStates(context)
-        synchronized(this) {
-            // Keep the oldest confirmed base across rapid consecutive toggles.
-            if (preToggleSnapshot == null || !wasRecentlyToggled(withinMs = PENDING_TOGGLE_WINDOW_MS)) {
-                preToggleSnapshot = current
+        val next = current.mergePhoneSnapshot(snapshot) { takePreToggleSnapshot() } ?: return false
+        saveStates(context, next)
+        return current.states.size != next.states.size ||
+            current.states.zip(next.states).any { (a, b) ->
+                a.entityId != b.entityId || a.state != b.state ||
+                    (a.domain == "lock" && a.lastUpdatedEpochMs != b.lastUpdatedEpochMs)
             }
+    }
+
+    @Synchronized
+    fun applyOptimisticToggle(context: Context, entityId: String) {
+        if (entityId.startsWith("lock.")) return
+        val current = readStates(context)
+        // Keep the oldest confirmed base across rapid consecutive toggles.
+        if (preToggleSnapshot == null || !wasRecentlyToggled(withinMs = PENDING_TOGGLE_WINDOW_MS)) {
+            preToggleSnapshot = current
         }
         markOptimisticToggle()
         val now = System.currentTimeMillis()
         val updatedStates = current.states.map { st ->
             if (st.entityId == entityId) {
                 val nextState = when (st.domain.lowercase()) {
-                    "lock" -> if (st.state.equals("locked", true)) "unlocked" else "locked"
                     "cover" -> if (st.state.equals("open", true) || st.state.equals("opening", true)) {
                         "closed"
                     } else {
@@ -204,7 +192,6 @@ object WearLocalStore {
             context,
             current.copy(
                 states = finalStates,
-                updatedAtEpochMs = now,
                 error = null,
             ),
         )
@@ -264,3 +251,14 @@ object WearLocalStore {
 
 internal fun WatchConfig.acceptsFrame(meta: CameraFrameMeta): Boolean =
     isHaConfigured && !cameraEntityId.isNullOrBlank() && cameraEntityId == meta.entityId
+
+// An out-of-order reply must not consume the rollback state of a newer action.
+internal fun EntityStatesSnapshot.mergePhoneSnapshot(
+    incoming: EntityStatesSnapshot,
+    takePending: () -> EntityStatesSnapshot?,
+): EntityStatesSnapshot? {
+    if (incoming.updatedAtEpochMs <= updatedAtEpochMs) return null
+    val confirmed = takePending()
+    if (incoming.error == null || incoming.states.isNotEmpty()) return incoming
+    return incoming.copy(states = (confirmed ?: this).states)
+}

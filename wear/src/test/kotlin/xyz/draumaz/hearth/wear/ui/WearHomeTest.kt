@@ -12,8 +12,22 @@ import xyz.draumaz.hearth.shared.WatchConfig
 import xyz.draumaz.hearth.wear.data.acceptsFrame
 import xyz.draumaz.hearth.wear.relay.relayResult
 import xyz.draumaz.hearth.wear.tiles.face
+import xyz.draumaz.hearth.wear.tiles.clickId
 
 class WearHomeTest {
+    @Test fun lockTapIsBoundToTheDisplayedObservation() {
+        val door = HaEntityConfig("lock.front", "Door")
+        val shown = HaEntityState(door.entityId, "unlocked", lastUpdatedEpochMs = 120L)
+        val id = door.clickId(shown)
+        assertFalse(id == "toggle:lock.front")
+        assertFalse(id == door.clickId(shown.copy(state = "locked")))
+        assertFalse(id == door.clickId(shown.copy(lastUpdatedEpochMs = 121L)))
+        assertEquals("unlocked", door.actionFor(shown).currentState)
+        assertEquals(120L, door.actionFor(shown).observedLockUpdateMs)
+        assertFalse(door.canRun(null))
+        assertFalse(door.canRun(shown.copy(state = "jammed")))
+    }
+
     @Test fun levelsSnapToFanSpeedsAndRespectEndpoints() {
         assertEquals(listOf(0, 33, 67, 100), listOf(-5f, 32f, 68f, 105f).map { snappedLevel(it, 3) })
         assertEquals(57, snappedLevel(56.7f, 100))
