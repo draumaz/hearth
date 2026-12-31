@@ -307,8 +307,10 @@ fun HomeScreen(
                     spans = if (roomy) settings?.expandedSpans.orEmpty() else settings?.tileSpans.orEmpty(),
                     editing = editing,
                     roomy = roomy,
-                    onReorder = { order = it },
-                    onReorderDone = { if (roomy) vm.setExpandedOrder(order) else vm.setPinned(order) },
+                    onReorder = { next ->
+                        order = next
+                        if (roomy) vm.setExpandedOrder(next) else vm.setPinned(next)
+                    },
                     onResize = { id, span -> vm.setTileSpan(id, span, roomy) },
                     onRemove = { id -> order = order - id; vm.setPinned(phoneOrder - id) },
                     removeLabel = { id -> "Remove ${entities[id]?.name ?: id}" },

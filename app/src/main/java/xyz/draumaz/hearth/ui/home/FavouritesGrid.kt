@@ -87,7 +87,6 @@ fun FavouritesGrid(
     editing: Boolean,
     roomy: Boolean,
     onReorder: (List<String>) -> Unit,
-    onReorderDone: () -> Unit,
     onResize: (String, TileSpan) -> Unit,
     onRemove: (String) -> Unit,
     removeLabel: (String) -> String,
@@ -139,7 +138,11 @@ fun FavouritesGrid(
         }
         fun pack(ids: List<String>) = packTiles(if (editing) ids + AddKey else ids, columns, ::spanOf)
 
-        val cells = pack(order)
+        // Only the grid sees intermediate orders. Home receives a single commit on drop.
+        var preview by remember { mutableStateOf<List<String>?>(null) }
+        val cells = pack(preview ?: order)
+        val landing = dragging?.let { cells[it] }?.let(::rectOf)
+        val accent = MaterialTheme.colorScheme.primary
         val rows = rowsOf(cells.values)
         val height by animateIntAsState(
             if (rows == 0) 0 else rows * (rowPx + gapPx) - gapPx,
@@ -147,7 +150,7 @@ fun FavouritesGrid(
             label = "favouritesHeight",
         )
 
-        val currentOrder by rememberUpdatedState(order)
+        val commit by rememberUpdatedState(onReorder)
         val currentCells by rememberUpdatedState(cells)
         val currentOnTapTile by rememberUpdatedState(onTapTile)
 
@@ -155,7 +158,15 @@ fun FavouritesGrid(
             Modifier
                 .fillMaxWidth()
                 .height(with(density) { height.toDp() })
-                .pointerInput(editing, columns) {
+                .drawBehind {
+                    if (landing == null) return@drawBehind
+                    val origin = Offset(landing.left.toFloat(), landing.top.toFloat())
+                    val bounds = Size(landing.width.toFloat(), landing.height.toFloat())
+                    val radius = CornerRadius(24.dp.toPx())
+                    drawRoundRect(accent.copy(alpha = .12f), origin, bounds, radius)
+                    drawRoundRect(accent.copy(alpha = .55f), origin, bounds, radius, style = Stroke(2.dp.toPx()))
+                }
+                .pointerInput(editing, widthPx, roomy) {
                     if (!editing) return@pointerInput
                     detectTapGestures(onTap = { pos ->
                         val tap = currentOnTapTile ?: return@detectTapGestures
@@ -166,61 +177,52 @@ fun FavouritesGrid(
                         }
                     })
                 }
-                .pointerInput(editing, columns) {
+                .pointerInput(editing, order, widthPx, roomy, spans) {
                     if (!editing) return@pointerInput
-                    var working = emptyList<String>()
-                    // The tile last swapped with: not swapped back until the finger leaves it,
-                    // or tiles of different sizes would trade places on every move.
-                    var lastSwap: String? = null
-                    var lastSwapAt = 0L
-                    detectDragGesturesAfterLongPress(
-                        onDragStart = { pos ->
-                            val hit = currentCells.entries.firstOrNull { (id, c) -> id != AddKey && rectOf(c).contains(pos.round()) }
-                            if (hit != null) {
-                                working = currentOrder
-                                dragging = hit.key; lifted = hit.key
+                    var move: FavouriteMove? = null
+                    fun reset() {
+                        move = null
+                        preview = null
+                        dragging = null
+                    }
+                    try {
+                        detectDragGesturesAfterLongPress(
+                            onDragStart = { pos ->
+                                val hit = currentCells.entries.firstOrNull { (id, c) ->
+                                    id != AddKey && rectOf(c).contains(pos.round())
+                                } ?: return@detectDragGesturesAfterLongPress
+                                move = FavouriteMove(order, hit.key, columns, ::spanOf)
+                                dragging = hit.key
+                                lifted = hit.key
                                 dragOrigin = rectOf(hit.value).topLeft
                                 dragDelta = Offset.Zero
-                                lastSwap = null
-                                lastSwapAt = 0L
                                 haptics.press()
-                            }
-                        },
-                        onDrag = { change, amount ->
-                            val id = dragging ?: return@detectDragGesturesAfterLongPress
-                            change.consume()
-                            dragDelta += amount
-                            val layoutNow = pack(working)
-                            val mine = rectOf(layoutNow.getValue(id))
-                            val visualTopLeft = dragOrigin + dragDelta.round()
-                            val center = IntOffset(visualTopLeft.x + mine.width / 2, visualTopLeft.y + mine.height / 2)
-                            // Require the dragged center to enter a target's inner region so brushing
-                            // a 1px edge doesn't trigger rapid-fire swaps.
-                            val over = layoutNow.entries.firstOrNull { (other, c) ->
-                                if (other == id || other == AddKey) return@firstOrNull false
-                                val r = rectOf(c)
-                                val ix = (r.width * 0.12f).roundToInt()
-                                val iy = (r.height * 0.12f).roundToInt()
-                                center.x in (r.left + ix)..(r.right - ix) && center.y in (r.top + iy)..(r.bottom - iy)
-                            }?.key
-                            if (over == null || over != lastSwap) lastSwap = null
-                            if (over == null || over == lastSwap) return@detectDragGesturesAfterLongPress
-                            if (change.uptimeMillis - lastSwapAt < 120L) return@detectDragGesturesAfterLongPress
-                            val next = working.toMutableList().apply { add(indexOf(over), removeAt(indexOf(id))) }
-                            working = next
-                            lastSwap = over
-                            lastSwapAt = change.uptimeMillis
-                            onReorder(next)
-                            haptics.tick()
-                        },
-                        onDragEnd = {
-                            if (dragging != null) { onReorderDone(); haptics.confirm() }
-                            dragging = null
-                        },
-                        onDragCancel = {
-                            dragging = null
-                        },
-                    )
+                            },
+                            onDrag = { change, amount ->
+                                val active = move ?: return@detectDragGesturesAfterLongPress
+                                change.consume()
+                                dragDelta += amount
+                                val dx = dragDelta.x / (cellPx + gapPx)
+                                val dy = dragDelta.y / (rowPx + gapPx)
+                                if (active.moveBy(dx, dy)) {
+                                    preview = active.preview
+                                    haptics.notch()
+                                }
+                            },
+                            onDragEnd = {
+                                val next = preview
+                                if (next != null && next != order) {
+                                    commit(next)
+                                    haptics.confirm()
+                                }
+                                reset()
+                            },
+                            onDragCancel = { reset() },
+                        )
+                    } finally {
+                        // A fold, an external edit or leaving arrange mode cancels the detector.
+                        if (move != null) reset()
+                    }
                 },
         ) {
             cells.forEach { (id, cell) ->
@@ -273,8 +275,8 @@ fun FavouritesGrid(
                                     frameSize = frameSize,
                                     alpha = { handleAlpha },
                                     onStart = {
-                                        resizing = id
                                         resizeSpan = spanOf(id)
+                                        resizing = id
                                         resizeStart = IntSize(rect.width, rect.height)
                                         resizeFrame = resizeStart
                                     },
@@ -347,7 +349,7 @@ private fun PlacedTile(
                 pos.snapTo(dragPos())
                 wasDragging = false
             }
-            pos.animateTo(rect.topLeft, ExpressiveSprings.defaultSpatial(IntOffset.VisibilityThreshold))
+            pos.animateTo(rect.topLeft, ExpressiveSprings.fastSpatial(IntOffset.VisibilityThreshold))
             currentOnSettled()
         }
     }
