@@ -3,6 +3,8 @@ package xyz.draumaz.hearth
 import android.content.ComponentName
 import android.content.Intent
 import android.graphics.Color as AndroidColor
+import android.graphics.Rect
+import android.view.WindowManager
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -11,22 +13,25 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
-import androidx.compose.foundation.background
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -38,17 +43,24 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.isSpecified
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionOnScreen
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import kotlinx.coroutines.delay
 import xyz.draumaz.hearth.tiles.EntityTileService
+import xyz.draumaz.hearth.tiles.opensCamera
 import xyz.draumaz.hearth.ui.HearthViewModel
 import xyz.draumaz.hearth.ui.components.ExpressiveSprings
 import xyz.draumaz.hearth.ui.components.ProvideHdr
+import xyz.draumaz.hearth.ui.components.rememberPaneSplit
 import xyz.draumaz.hearth.ui.controls.ControlContent
 import xyz.draumaz.hearth.ui.controls.LocalCompactControls
 import xyz.draumaz.hearth.ui.controls.LocalMaxBigControlHeight
@@ -62,7 +74,7 @@ import xyz.draumaz.hearth.ui.theme.WindowPalette
  * its own task (see the manifest) and draws a scrim and card in Compose, so the app underneath
  * stays visible; dismissing finishes this activity and returns straight to it.
  *
- * The long press arrives as `QS_TILE_PREFERENCES` with the tile's component; it resolves to
+ * A camera tap or any long press arrives as `QS_TILE_PREFERENCES` with the tile's component; it resolves to
  * this activity only (MainActivity no longer declares the filter). An unbound tile shows the
  * picker, as it did in the app. The target is derived from settings by [slot] rather than pushed
  * through shared one-shot flows, so a repeated long press while the dialog is already up (a
@@ -72,6 +84,9 @@ class TileDialogActivity : ComponentActivity() {
     private val vm: HearthViewModel by viewModels { HearthViewModel.factory(application as HearthApp) }
     private var slot by mutableStateOf<Int?>(null)
 
+    private var origin by mutableStateOf<Rect?>(null)
+    private var closing by mutableStateOf(false)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         // Over a dimmed app, light system-bar icons stay readable in both themes.
         enableEdgeToEdge(
@@ -80,6 +95,7 @@ class TileDialogActivity : ComponentActivity() {
         )
         super.onCreate(savedInstanceState)
         disableWindowAnimations()
+        origin = intent.sourceBounds
         slot = slotOf(intent)
         if (slot == null) {
             finish()
@@ -101,7 +117,14 @@ class TileDialogActivity : ComponentActivity() {
                             vm = vm,
                             slot = slotNow,
                             entityId = s.qsTiles[slotNow],
-                            onDismiss = { finish() },
+                            origin = origin,
+                            closing = closing,
+                            onDismiss = {
+                                // Hand touches back immediately, even while the card contracts.
+                                window.addFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE)
+                                closing = true
+                            },
+                            onClosed = { finish() },
                             onOpenHearth = { entityId ->
                                 val intent = Intent(this@TileDialogActivity, MainActivity::class.java)
                                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
@@ -121,6 +144,9 @@ class TileDialogActivity : ComponentActivity() {
         setIntent(intent)
         // Same slot keeps the current card; another slot swaps the card's content in place.
         val next = slotOf(intent) ?: run { finish(); return }
+        window.clearFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE)
+        closing = false
+        origin = intent.sourceBounds
         slot = next
     }
 
@@ -153,7 +179,7 @@ class TileDialogActivity : ComponentActivity() {
         return EntityTileService.slotOf(component)
     }
 
-    private companion object {
+    internal companion object {
         const val TileServiceAction = "android.service.quicksettings.action.QS_TILE_PREFERENCES"
     }
 }
@@ -163,65 +189,91 @@ private fun TileDialog(
     vm: HearthViewModel,
     slot: Int,
     entityId: String?,
+    origin: Rect?,
+    closing: Boolean,
     onDismiss: () -> Unit,
+    onClosed: () -> Unit,
     onOpenHearth: (String?) -> Unit,
 ) {
-    // One progress drives both the scrim and the card on the way in, read in graphicsLayer so
-    // the animation never recomposes the controls. Dismissal finishes immediately: delaying
-    // finish() for an exit animation kept this window swallowing touches meant for the app
-    // underneath.
-    val progress = remember { Animatable(0f) }
-    LaunchedEffect(Unit) {
-        // Let SystemUI finish collapsing the shade first; entering under the still-open shade
-        // made the card slide over Quick Settings and then jump onto the app behind it.
-        delay(180)
-        progress.animateTo(1f, ExpressiveSprings.defaultSpatial())
+    // Start just above transparent so the renderer prepares the card with its
+    // controls on the initial draw, before the animation clock starts.
+    val progress = remember { Animatable(.04f) }
+    LaunchedEffect(closing) {
+        if (closing) {
+            progress.animateTo(0f, tween(210))
+            onClosed()
+        } else {
+            withFrameNanos { }
+            progress.animateTo(1f, tween(320))
+        }
     }
-    val dismiss: () -> Unit = onDismiss
-    BackHandler { dismiss() }
-
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        val maxCardHeight = maxHeight * 0.85f
-        val cardInteraction = remember { MutableInteractionSource() }
-        val slidePx = with(LocalDensity.current) { 96.dp.toPx() }
-        // Scrim: tapping outside the card dismisses, like the system's tile dialogs.
+    // Choosing a device updates DataStore immediately. Keep the picker visible until it exits.
+    var exitTarget by remember(slot) { mutableStateOf<String?>(null) }
+    val dismiss = {
+        exitTarget = entityId
+        onDismiss()
+    }
+    BackHandler(onBack = dismiss)
+    val shown = if (closing) exitTarget else entityId
+    val scrim = MaterialTheme.colorScheme.scrim
+    val fold = rememberPaneSplit()?.takeIf { it.gap > 0.dp }
+    Box(Modifier.fillMaxSize()) {
         Box(
-            Modifier
-                .fillMaxSize()
-                .graphicsLayer { alpha = progress.value }
-                .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.55f))
+            Modifier.fillMaxSize()
+                .drawBehind { drawRect(scrim, alpha = .60f * progress.value) }
                 .clickable(remember { MutableInteractionSource() }, indication = null, onClick = dismiss),
         )
-        Box(
-            Modifier
-                .fillMaxSize()
-                .navigationBarsPadding()
-                .padding(horizontal = 12.dp, vertical = 12.dp),
-            contentAlignment = Alignment.BottomCenter,
+        val pane = when {
+            fold == null -> Modifier
+            fold.stacked -> Modifier.padding(bottom = fold.end + fold.gap)
+            else -> Modifier.padding(end = fold.end + fold.gap)
+        }
+        BoxWithConstraints(
+            Modifier.fillMaxSize().then(pane).safeDrawingPadding().padding(16.dp),
+            contentAlignment = Alignment.Center,
         ) {
-            val card = Modifier
-                .widthIn(max = 560.dp)
-                .graphicsLayer {
-                    val p = progress.value
-                    translationY = (1f - p) * slidePx
-                    alpha = p
-                }
-                .clickable(cardInteraction, indication = null, onClick = {})
-            if (entityId != null) {
-                Surface(
-                    shape = RoundedCornerShape(32.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    modifier = card.heightIn(max = maxCardHeight),
+            val maxCardHeight = maxHeight
+            val cardWidth = if (shown != null && opensCamera(shown)) {
+                ((maxCardHeight - CameraHeader - DialogActions) * 16 / 9 + 48.dp).coerceIn(320.dp, DialogWidth)
+            } else DialogWidth
+            // The system usually owns the tile-to-window transition. Only travel from a
+            // particular tile when the launcher actually supplied its bounds.
+            val surface = MaterialTheme.colorScheme.surfaceContainerHigh
+            var center by remember { mutableStateOf(Offset.Unspecified) }
+            val trackOrigin = if (origin == null) Modifier else Modifier.onGloballyPositioned {
+                center = it.positionOnScreen() + Offset(it.size.width / 2f, it.size.height / 2f)
+            }
+            Surface(
+                shape = RoundedCornerShape(8.dp),
+                color = surface,
+                modifier = Modifier.widthIn(max = cardWidth)
+                    .heightIn(max = if (shown == null) minOf(maxCardHeight, 560.dp) else maxCardHeight)
+                    .then(trackOrigin)
+                    .graphicsLayer {
+                        val p = progress.value
+                        val from = origin?.takeIf { !it.isEmpty && center.isSpecified }
+                        val start = if (from == null) .76f else (from.width() / size.width).coerceIn(.1f, .8f)
+                        scaleX = start + (1f - start) * p
+                        scaleY = scaleX
+                        translationX = if (from == null) 0f else (from.exactCenterX() - center.x) * (1f - p)
+                        translationY = if (from == null) 0f else (from.exactCenterY() - center.y) * (1f - p)
+                        alpha = (p * 1.6f).coerceAtMost(1f)
+                    },
+            ) {
+                // Draw the controls from the first visible frame. A second transparent
+                // layer deferred their first render until halfway through the expansion.
+                Box(
+                    Modifier.drawWithContent {
+                        drawContent()
+                        val veil = .65f * (1f - progress.value)
+                        if (veil > 0f) drawRect(surface, alpha = veil)
+                    }.animateContentSize(ExpressiveSprings.defaultSpatial(), alignment = Alignment.Center),
                 ) {
-                    ControlsCard(entityId, vm, onDismiss = dismiss, onOpenHearth = { onOpenHearth(entityId) })
-                }
-            } else {
-                Surface(
-                    shape = RoundedCornerShape(32.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    modifier = card.heightIn(min = minOf(280.dp, maxCardHeight), max = maxCardHeight),
-                ) {
-                    QsTilePickerContent(vm, slot, onDismiss = dismiss, navBarPadding = false)
+                    if (shown != null) {
+                        ControlsCard(shown, vm, dismiss, onOpenHearth = { onOpenHearth(shown) })
+                    } else {
+                        QsTilePickerContent(vm, slot, dismiss, dialog = true)
+                    }
                 }
             }
         }
@@ -237,31 +289,35 @@ private fun ControlsCard(
 ) {
     Column(Modifier.fillMaxWidth()) {
         BoxWithConstraints(Modifier.fillMaxWidth().weight(1f, fill = false)) {
-            // Same rules as the in-app sheet: compact controls when the room is short, and the
-            // big control bounded so the whole card fits without pushing the buttons off.
-            val compact = maxHeight < FullControlsHeight
-            val maxBigControl = (maxHeight - Overhead).coerceAtLeast(120.dp)
+            val maxBigControl = if (opensCamera(entityId)) {
+                (maxHeight - CameraHeader).coerceAtLeast(120.dp)
+            } else {
+                (maxHeight - Overhead).coerceIn(120.dp, 168.dp)
+            }
             CompositionLocalProvider(
-                LocalCompactControls provides compact,
+                LocalCompactControls provides true,
                 LocalMaxBigControlHeight provides maxBigControl,
             ) {
                 ControlContent(
                     entityId = entityId,
                     vm = vm,
                     modifier = Modifier.padding(top = 20.dp, bottom = 4.dp),
+                    dialogHeader = true,
                 )
             }
         }
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.End,
+            Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
         ) {
             TextButton(onClick = onOpenHearth) { Text("Open in Hearth") }
-            TextButton(onClick = onDismiss) { Text("Done") }
+            Button(onClick = onDismiss, contentPadding = PaddingValues(horizontal = 16.dp)) { Text("Done") }
         }
     }
 }
 
-/** About what the tallest full-size controls need, as in ControlSheet. */
-private val FullControlsHeight = 520.dp
+private val DialogWidth = 472.dp
 private val Overhead = 216.dp
+// The weighted content already excludes the action row when measuring the preview.
+private val CameraHeader = 96.dp
+private val DialogActions = 72.dp

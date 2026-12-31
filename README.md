@@ -41,6 +41,9 @@ and plenty of springy motion and haptics so it feels alive under your thumb.
 - Every entity, by room, with search and filters. Star anything to put it on Home.
 
 ### Quick Settings
+- In **Settings → Quick Settings**, assign a camera to any Hearth tile. Tap or long-press
+  the tile to watch over your current app. Choose **Open in Hearth** for full screen or
+  **Done** to return to what you were doing.
 - Hearth provides Android's **device controls**, and the Home panel in Quick Settings opens
   Hearth itself rather than a grid of generic tiles.
 

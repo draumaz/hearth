@@ -27,6 +27,7 @@ import kotlinx.coroutines.launch
 import xyz.draumaz.hearth.HearthApp
 import xyz.draumaz.hearth.MainActivity
 import xyz.draumaz.hearth.R
+import xyz.draumaz.hearth.TileDialogActivity
 import xyz.draumaz.hearth.ha.ConnectionState
 import xyz.draumaz.hearth.ha.EntityKind
 import xyz.draumaz.hearth.ha.EntityState
@@ -36,7 +37,7 @@ import xyz.draumaz.hearth.ui.components.stateLabel
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * A Quick Settings tile that switches one entity on and off. Android only offers tiles an app
+ * A Quick Settings tile that switches one entity or opens a camera. Android only offers tiles an app
  * declares up front, so Hearth declares [SlotCount] of them ("Hearth 1" to "Hearth 6") and the
  * user binds each to an entity: from Settings, or by tapping a tile that has none yet.
  *
@@ -92,15 +93,16 @@ abstract class EntityTileService(private val slot: Int) : TileService() {
             combine(
                 app.ha.entities.map { it[id] }.distinctUntilChanged { a, b -> a === b },
                 app.ha.connection.map { it is ConnectionState.Connected }.distinctUntilChanged(),
-                app.settings.settings.map { it.entityIcons[id] }.distinctUntilChanged(),
-            ) { entity, connected, glyph -> Triple(entity, connected, glyph) }
-                .collect { (entity, connected, glyph) ->
+                app.settings.settings.map { it.entityIcons[id] to it.cameraNames[id] }.distinctUntilChanged(),
+            ) { entity, connected, appearance -> Triple(entity, connected, appearance) }
+                .collect { (entity, connected, appearance) ->
+                    val (glyph, nickname) = appearance
                     boundGlyph = glyph
                     // The previous session's missing/unavailable state isn't authoritative.
                     // Connected is published after each snapshot, unlike the process-wide loaded flag.
                     when {
                         !connected && (entity == null || entity.isUnavailable) -> showSyncing()
-                        entity != null -> show(entity, glyph)
+                        entity != null -> show(entity, glyph, nickname ?: entity.name)
                         id !in app.ha.entities.value -> show(Tile.STATE_UNAVAILABLE, id, "Not found")
                     }
                 }
@@ -120,7 +122,7 @@ abstract class EntityTileService(private val slot: Int) : TileService() {
         tile.updateTile()
     }
 
-    private fun show(e: EntityState, glyph: String? = boundGlyph) {
+    private fun show(e: EntityState, glyph: String? = boundGlyph, label: String = e.name) {
         val unit = app.ha.config.value?.temperatureUnit ?: "°C"
         val tile = qsTile ?: return
         val state = when {
@@ -128,14 +130,14 @@ abstract class EntityTileService(private val slot: Int) : TileService() {
             e.isActive -> Tile.STATE_ACTIVE
             else -> Tile.STATE_INACTIVE
         }
-        val subtitle = e.stateLabel(unit)
+        val subtitle = if (e.kind == EntityKind.Camera && !e.isUnavailable) "View camera" else e.stateLabel(unit)
         // showGuess, the repository prediction and the confirmed update often look identical.
         // Reposting the drawable can restart its animation in SystemUI.
         val face = TileFace(e.entityId, glyph, TileMotion.of(e, glyph), state)
         val previous = lastFace
         val unchanged = face == previous
-        if (unchanged && tile.label == e.name && tile.subtitle == subtitle) return
-        tile.label = e.name
+        if (unchanged && tile.label == label && tile.subtitle == subtitle) return
+        tile.label = label
         tile.subtitle = subtitle
         tile.stateDescription = subtitle
         tile.state = state
@@ -220,6 +222,14 @@ abstract class EntityTileService(private val slot: Int) : TileService() {
             val id = app.settings.settings.first().qsTiles[slot]
             if (id == null || app.ha.credentials.value == null) {
                 openApp(Intent(this@EntityTileService, MainActivity::class.java).putExtra(MainActivity.EXTRA_TILE_SLOT, slot))
+                return@during
+            }
+            // Resolve the slot again in the dialog, exactly as SystemUI does on long press.
+            // A camera must never fall through to the generic on/off service call.
+            if (opensCamera(id)) {
+                openApp(Intent(this@EntityTileService, TileDialogActivity::class.java)
+                    .setAction(TileDialogActivity.TileServiceAction)
+                    .putExtra(Intent.EXTRA_COMPONENT_NAME, component(this@EntityTileService, slot)))
                 return@during
             }
             val target = tileTarget(id, liveId, shown)
@@ -343,20 +353,23 @@ abstract class EntityTileService(private val slot: Int) : TileService() {
         fun slotOf(component: ComponentName?): Int? =
             services.indexOfFirst { it.name == component?.className }.takeIf { it >= 0 }?.plus(1)
 
-        /** Whether [e] has an on/off (or locked/unlocked) to put on a tile. */
+        /** Whether [e] has a Quick Settings action. */
         fun tileable(e: EntityState): Boolean =
-            e.kind == EntityKind.Light || e.kind == EntityKind.Fan || e.kind == EntityKind.Toggle || e.kind == EntityKind.Lock
+            e.kind == EntityKind.Light || e.kind == EntityKind.Fan || e.kind == EntityKind.Toggle ||
+                e.kind == EntityKind.Lock || e.kind == EntityKind.Camera
 
         /** Asks the system to re-bind [slot]'s tile, so a new choice shows without opening the shade twice. */
         fun refresh(context: Context, slot: Int) = requestListeningState(context, component(context, slot))
     }
 }
 
+internal fun opensCamera(id: String): Boolean = id.startsWith("camera.")
+
 // A displayed unlocked door only ever means "lock", even if the display is stale.
 // The opposite direction always requires the existing live-state and keyguard checks.
 internal fun tileTarget(id: String, liveId: String?, shown: Boolean?): Boolean? = when {
     id.startsWith("lock.") -> false.takeIf { shown == true }
-    id.startsWith("valve.") || id != liveId -> null
+    opensCamera(id) || id.startsWith("valve.") || id != liveId -> null
     else -> shown?.not()
 }
 

@@ -419,7 +419,12 @@ private fun CameraCard(
  * card shows it's refreshing without the picture itself flickering; "PAUSED" otherwise.
  */
 @Composable
-private fun LivePill(live: Boolean, frames: Int, modifier: Modifier = Modifier) {
+private fun LivePill(
+    live: Boolean,
+    frames: Int,
+    modifier: Modifier = Modifier,
+    label: String = if (live) "LIVE" else "PAUSED",
+) {
     val blink = remember { Animatable(1f) }
     LaunchedEffect(frames) {
         if (frames <= 1) return@LaunchedEffect // the first frame is news enough
@@ -449,7 +454,45 @@ private fun LivePill(live: Boolean, frames: Int, modifier: Modifier = Modifier) 
                     .background(if (live) Color(0xFFFF4D4D) else Color.White, CircleShape)
             )
             Spacer(Modifier.width(6.dp))
-            Text(if (live) "LIVE" else "PAUSED", style = labelStyle, color = Color.White, modifier = Modifier.alignByBaseline())
+            Text(label, style = labelStyle, color = Color.White, modifier = Modifier.alignByBaseline())
+        }
+    }
+}
+
+/** The Quick Settings card keeps its own frames so a previous visit never looks live. */
+@Composable
+internal fun CameraPreview(camera: EntityState, vm: HearthViewModel, maxHeight: Dp) {
+    val resumed = rememberResumed()
+    BoxWithConstraints(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Color.Black),
+        contentAlignment = Alignment.Center,
+    ) {
+        val width = constraints.maxWidth.coerceIn(1, 1280)
+        val height = minOf(maxWidth * 9 / 16, maxHeight)
+        var frame by remember(camera.entityId, resumed) { mutableStateOf<CameraFrame<ImageBitmap>?>(null) }
+        LaunchedEffect(camera.entityId, resumed, width) {
+            if (resumed) vm.cameraFeed(camera.entityId, width, initialStill = true).collect { frame = it }
+        }
+        Box(Modifier.fillMaxWidth().height(height), contentAlignment = Alignment.Center) {
+            val current = frame
+            val image = current?.image
+            when {
+                !resumed -> Unit
+                current == null -> LoadingIndicator()
+                image == null -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(Icons.Rounded.VideocamOff, null, tint = Color.White)
+                    Text("No picture · Retrying…", color = Color.White, style = MaterialTheme.typography.labelLarge)
+                }
+                else -> {
+                    Image(image, camera.name, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+                    val label = when (current.mode) {
+                        FeedMode.Still -> "CONNECTING"
+                        FeedMode.Live -> "LIVE"
+                        FeedMode.Refreshing -> "1s REFRESH"
+                    }
+                    LivePill(current.mode == FeedMode.Live, 0, Modifier.align(Alignment.TopStart).padding(12.dp), label)
+                }
+            }
         }
     }
 }
@@ -479,20 +522,9 @@ fun CameraFullscreen(
 
     LaunchedEffect(camera.entityId, resumed) {
         if (!resumed) return@LaunchedEffect
-        if (vm.cameraFrames[camera.entityId] == null) {
-            vm.cameraSnapshot(camera.entityId, widthPx)?.let { vm.cameraFrames[camera.entityId] = it }
-        }
-        try {
-            vm.cameraStream(camera.entityId, widthPx).collect { vm.cameraFrames[camera.entityId] = it; streaming = true }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Throwable) {
-            // No stream: poll stills instead.
-        }
-        streaming = false
-        while (true) {
-            vm.cameraSnapshot(camera.entityId, widthPx)?.let { vm.cameraFrames[camera.entityId] = it }
-            delay(1000)
+        vm.cameraFeed(camera.entityId, widthPx, initialStill = frame == null).collect { next ->
+            next.image?.let { vm.cameraFrames[camera.entityId] = it }
+            streaming = next.mode != FeedMode.Refreshing
         }
     }
 

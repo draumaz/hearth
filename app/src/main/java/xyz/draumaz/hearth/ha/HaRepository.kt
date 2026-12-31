@@ -28,7 +28,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.isActive
@@ -632,28 +632,36 @@ class HaRepository(
      * Live MJPEG from Home Assistant's camera proxy stream, as decoded frames. Frames the
      * decoder can't keep up with are dropped, never queued, so the picture stays current.
      */
-    fun cameraStream(entityId: String, width: Int): Flow<ImageBitmap> = flow {
+    fun cameraStream(entityId: String, width: Int): Flow<ImageBitmap> = channelFlow {
         val creds = _credentials.value ?: throw IOException("Not signed in")
         val request = Request.Builder()
             .url("${creds.baseUrl}/api/camera_proxy_stream/$entityId")
             .header("Authorization", "Bearer ${creds.token}")
             .build()
         val call = http.newBuilder().readTimeout(15, TimeUnit.SECONDS).build().newCall(request)
-        currentCoroutineContext()[Job]?.invokeOnCompletion { call.cancel() }
-        call.execute().use { response ->
-            if (!response.isSuccessful) throw IOException("Stream HTTP ${response.code}")
-            val source = response.body.source()
-            while (currentCoroutineContext().isActive) {
-                val start = source.indexOf(JpegStart)
-                if (start < 0) break
-                source.skip(start)
-                val end = source.indexOf(JpegEnd, 2)
-                if (end < 0) break
-                if (end > MaxFrameBytes) throw IOException("Frame too large")
-                emit(source.readByteArray(end + 2))
+        // The reader can be blocked waiting for the next JPEG when the dialog closes.
+        // Cancel the HTTP call immediately instead of waiting for the read timeout.
+        val reader = launch(Dispatchers.IO) {
+            call.execute().use { response ->
+                if (!response.isSuccessful) throw IOException("Stream HTTP ${response.code}")
+                val source = response.body.source()
+                while (currentCoroutineContext().isActive) {
+                    val start = source.indexOf(JpegStart)
+                    if (start < 0) break
+                    source.skip(start)
+                    val end = source.indexOf(JpegEnd, 2)
+                    if (end < 0) break
+                    if (end > MaxFrameBytes) throw IOException("Frame too large")
+                    send(source.readByteArray(end + 2))
+                }
             }
         }
-    }.flowOn(Dispatchers.IO).conflate().mapNotNull { decode(it, width) }.flowOn(Dispatchers.Default)
+        try {
+            reader.join()
+        } finally {
+            call.cancel()
+        }
+    }.conflate().mapNotNull { decode(it, width) }.flowOn(Dispatchers.Default)
 
     /** A picture Home Assistant serves under [path] (media artwork), cached by path. */
     suspend fun picture(path: String, width: Int): ImageBitmap? {

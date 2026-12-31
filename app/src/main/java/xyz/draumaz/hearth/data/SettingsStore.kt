@@ -34,7 +34,7 @@ data class Settings(
     val watchCameraRefreshSec: Int = 5,
     /** A [xyz.draumaz.hearth.shared.CameraQualityPreset] name. */
     val watchCameraQuality: String = "BALANCED",
-    /** Quick Settings tile slot (1-based) → the entity it switches. Unlisted slots are unset. */
+    /** Quick Settings tile slot (1-based) → the entity it controls or previews. Unlisted slots are unset. */
     val qsTiles: Map<Int, String> = emptyMap(),
     /** The home screen controls widget, in order (at most 6). Null: the first controllable favourites. */
     val widgetEntities: List<String>? = null,

@@ -5,6 +5,8 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlinx.serialization.json.JsonObject
+import xyz.draumaz.hearth.ha.EntityState
 
 class TileTargetTest {
     @Test fun staleSystemUiAndDefaultOffAreNotDeviceState() {
@@ -15,6 +17,18 @@ class TileTargetTest {
             assertNull(tileTarget(id, "light.previous", true))
             assertEquals(true, tileTarget(id, id, false))
             assertEquals(false, tileTarget(id, id, true))
+        }
+    }
+
+    @Test fun cameraTilesOpenTheViewerAndNeverPredictASwitch() {
+        val id = "camera.porch"
+        assertTrue(EntityTileService.tileable(EntityState(id, "idle", JsonObject(emptyMap()))))
+        assertTrue(opensCamera(id))
+        assertFalse(opensCamera("switch.camera"))
+        assertFalse(canToggleDirectly(id))
+        for (live in listOf(null, id)) {
+            assertNull(tileTarget(id, live, true))
+            assertNull(tileTarget(id, live, false))
         }
     }
 

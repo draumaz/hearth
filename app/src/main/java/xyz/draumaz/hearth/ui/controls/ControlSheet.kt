@@ -104,6 +104,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
@@ -114,9 +115,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.time.Instant
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
+import xyz.draumaz.hearth.ha.ConnectionState
 import xyz.draumaz.hearth.ha.EntityKind
 import xyz.draumaz.hearth.ha.EntityState
 import xyz.draumaz.hearth.ui.HearthViewModel
+import xyz.draumaz.hearth.ui.home.CameraPreview
+import xyz.draumaz.hearth.ui.nicknamed
 import xyz.draumaz.hearth.ui.components.BulbIcon
 import xyz.draumaz.hearth.ui.components.DoorIcon
 import xyz.draumaz.hearth.ui.components.doorOpen
@@ -220,6 +224,7 @@ internal fun ControlContent(
     vm: HearthViewModel,
     modifier: Modifier,
     scroll: Boolean = true,
+    dialogHeader: Boolean = false,
     /** At least this tall, with the controls centred under the header; unspecified: as tall as they are. */
     minHeight: Dp = Dp.Unspecified,
     /** Available height in the sheet, used to bound the inline icon picker on short windows. */
@@ -229,7 +234,7 @@ internal fun ControlContent(
     val registry by vm.registry.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
     val config by vm.config.collectAsStateWithLifecycle()
-    val entity = entities[entityId]
+    val entity = entities[entityId]?.nicknamed(settings)
     val customGlyph = settings?.entityIcons?.get(entityId)
     val tempUnit = config?.temperatureUnit ?: "°C"
     // A light's level while its slider is held, so the header's bulb warms with the finger.
@@ -250,13 +255,22 @@ internal fun ControlContent(
         verticalArrangement = if (centred && !pickingIcon) HeaderThenControls else Arrangement.Top,
     ) {
         if (entity == null) {
-            Text("This device isn't available right now.", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(32.dp))
+            val connection by vm.connection.collectAsStateWithLifecycle()
+            val loaded by vm.loaded.collectAsStateWithLifecycle()
+            if (!loaded && connection is ConnectionState.Connecting) {
+                androidx.compose.material3.LoadingIndicator(Modifier.padding(32.dp))
+            } else {
+                Text("This device isn't available right now.", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(32.dp))
+            }
             return@Column
         }
+        // A camera can report "idle" even while its proxy is sending live images.
+        val status = if (entity.kind == EntityKind.Camera && entity.state == "idle") "Camera" else entity.stateLabel(tempUnit)
         SheetHeader(
+            centered = dialogHeader,
             entity = entity,
             customGlyph = customGlyph,
-            subtitle = listOfNotNull(registry.areaOf(entityId)?.name, entity.stateLabel(tempUnit)).joinToString(" · "),
+            subtitle = listOfNotNull(registry.areaOf(entityId)?.name, status).joinToString(" · "),
             pinned = settings?.pinned?.contains(entityId) == true,
             onPin = { vm.togglePin(entityId) },
             pickingIcon = pickingIcon,
@@ -300,7 +314,8 @@ internal fun ControlContent(
                         EntityKind.Media -> MediaControls(entity, customGlyph, vm)
                         EntityKind.Toggle -> BigToggle(entity.state == "on", { vm.setOn(entity, it) }, entity.icon(customGlyph))
                         EntityKind.Activate -> ActivateControls(entity, vm)
-                        EntityKind.Sensor, EntityKind.Camera -> SensorDetails(entity, tempUnit)
+                        EntityKind.Sensor -> SensorDetails(entity, tempUnit)
+                        EntityKind.Camera -> CameraPreview(entity, vm, bigControlHeight())
                     }
                 }
             }
@@ -331,6 +346,7 @@ private const val ControlsBias = 0.38f
 
 @Composable
 private fun SheetHeader(
+    centered: Boolean,
     entity: EntityState,
     customGlyph: String?,
     subtitle: String,
@@ -357,7 +373,7 @@ private fun SheetHeader(
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Box(
             Modifier
-                .size(56.dp)
+                .size(if (centered) 48.dp else 56.dp)
                 .pressScale(badgeInteraction, 0.9f)
                 .clickable(badgeInteraction, indication = null, role = Role.Button) {
                     haptics.tap()
@@ -389,13 +405,24 @@ private fun SheetHeader(
                 )
             }
         }
-        Spacer(Modifier.width(16.dp))
-        Column(Modifier.weight(1f)) {
-            Text(entity.name, style = MaterialTheme.typography.titleLargeEmphasized, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        val gap = if (centered) 8.dp else 16.dp
+        Spacer(Modifier.width(gap))
+        Column(
+            Modifier.weight(1f),
+            horizontalAlignment = if (centered) Alignment.CenterHorizontally else Alignment.Start,
+            verticalArrangement = Arrangement.spacedBy(if (centered) 4.dp else 0.dp),
+        ) {
+            Text(
+                entity.name,
+                style = if (centered) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.titleLargeEmphasized,
+                textAlign = if (centered) TextAlign.Center else TextAlign.Start,
+                maxLines = 2, overflow = TextOverflow.Ellipsis,
+            )
             AnimatedContent(subtitle, transitionSpec = { fadeIn(ExpressiveSprings.defaultEffects()) togetherWith fadeOut(ExpressiveSprings.fastEffects()) }, label = "hdrSub") {
                 Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
+        if (centered) Spacer(Modifier.width(gap))
         IconButton(
             onClick = {
                 haptics.toggle(!pinned)

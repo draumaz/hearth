@@ -4,6 +4,7 @@ import android.app.StatusBarManager
 import android.os.Build
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -21,6 +22,7 @@ import androidx.compose.material.icons.rounded.AddCircleOutline
 import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
@@ -50,6 +52,7 @@ import xyz.draumaz.hearth.ha.EntityState
 import xyz.draumaz.hearth.tiles.EntityTileService
 import xyz.draumaz.hearth.tiles.TileIcons
 import xyz.draumaz.hearth.ui.HearthViewModel
+import xyz.draumaz.hearth.ui.nicknamed
 import xyz.draumaz.hearth.ui.components.GlassBottomSheet
 import xyz.draumaz.hearth.ui.components.icon
 import xyz.draumaz.hearth.ui.components.rememberHaptics
@@ -71,14 +74,14 @@ private fun QsTilesCard(vm: HearthViewModel, s: Settings, entities: Map<String, 
     Card {
         Text("Tiles", style = MaterialTheme.typography.titleMediumEmphasized)
         Text(
-            "Each switches one light, fan, switch or lock (locks ask you to unlock the phone first). Tap a tile to toggle it, long-press it for its controls.",
+            "Tap a camera to see its feed. Tap a light, fan, switch or lock to toggle it, or long-press for controls. Unlocking a door requires an unlocked phone.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Spacer(Modifier.size(6.dp))
         for (slot in 1..EntityTileService.SlotCount) {
             val id = s.qsTiles[slot]
-            val e = id?.let { entities[it] }
+            val e = id?.let { entities[it]?.nicknamed(s) }
             Row(
                 Modifier
                     .fillMaxWidth()
@@ -146,7 +149,7 @@ fun QsTilePicker(vm: HearthViewModel, slot: Int, onDismiss: () -> Unit) {
 
 /** The picker's body, usable inside a sheet or the tile dialog's own card. */
 @Composable
-internal fun QsTilePickerContent(vm: HearthViewModel, slot: Int, onDismiss: () -> Unit, navBarPadding: Boolean = true) {
+internal fun QsTilePickerContent(vm: HearthViewModel, slot: Int, onDismiss: () -> Unit, dialog: Boolean = false) {
     val haptics = rememberHaptics()
     val entities by vm.entities.collectAsStateWithLifecycle()
     val registry by vm.registry.collectAsStateWithLifecycle()
@@ -155,21 +158,30 @@ internal fun QsTilePickerContent(vm: HearthViewModel, slot: Int, onDismiss: () -
     val pinned = settings?.pinned.orEmpty()
     var query by remember { mutableStateOf("") }
     // Home's favourites first, in Home's order, then everything else by room.
-    val (favourites, others) = remember(entities, registry, pinned, query) {
+    val (favourites, others) = remember(entities, registry, pinned, query, settings?.cameraNames) {
         val matching = entities.values
             .filter { EntityTileService.tileable(it) && it.entityId !in registry.hidden }
-            .filter { query.isBlank() || it.name.contains(query, ignoreCase = true) || it.entityId.contains(query, ignoreCase = true) }
+            .filter {
+                query.isBlank() || it.name.contains(query, ignoreCase = true) ||
+                    it.entityId.contains(query, ignoreCase = true) ||
+                    settings?.cameraNames?.get(it.entityId)?.contains(query, ignoreCase = true) == true
+            }
+            .map { it.nicknamed(settings) }
         val (fav, rest) = matching.partition { it.entityId in pinned }
         fav.sortedBy { pinned.indexOf(it.entityId) } to
             rest.sortedWith(compareBy({ registry.areaOf(it.entityId)?.name ?: "~" }, { it.name.lowercase() }))
     }
     Column(
         Modifier
-            .fillMaxSize()
-            .then(if (navBarPadding) Modifier.navigationBarsPadding() else Modifier)
+            .then(if (dialog) Modifier.fillMaxWidth() else Modifier.fillMaxSize().navigationBarsPadding())
             .padding(horizontal = 16.dp),
     ) {
-            Text("Quick Settings tile $slot", style = MaterialTheme.typography.titleLargeEmphasized, modifier = Modifier.padding(horizontal = 8.dp))
+            Text(
+                "Quick Settings tile $slot",
+                style = if (dialog) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.titleLargeEmphasized,
+                modifier = Modifier.align(if (dialog) Alignment.CenterHorizontally else Alignment.Start)
+                    .padding(horizontal = 8.dp, vertical = if (dialog) 12.dp else 0.dp),
+            )
             OutlinedTextField(
                 value = query,
                 onValueChange = { query = it },
@@ -180,7 +192,7 @@ internal fun QsTilePickerContent(vm: HearthViewModel, slot: Int, onDismiss: () -
                 modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
             )
             // The list takes whatever the sheet's height leaves between the search and the buttons.
-            LazyColumn(Modifier.weight(1f)) {
+            LazyColumn(Modifier.weight(1f, fill = !dialog)) {
                 fun group(title: String, list: List<EntityState>, favourite: Boolean) {
                     if (list.isEmpty()) return
                     // Headers only when there's something to tell apart.
@@ -218,11 +230,15 @@ internal fun QsTilePickerContent(vm: HearthViewModel, slot: Int, onDismiss: () -
                 group("Favourites", favourites, favourite = true)
                 group("Everything else", others, favourite = false)
             }
-            Row(Modifier.align(Alignment.End).padding(vertical = 8.dp)) {
+            Row(Modifier.align(Alignment.End).padding(vertical = 8.dp, horizontal = if (dialog) 8.dp else 0.dp)) {
                 if (current != null) {
                     TextButton(onClick = { haptics.confirm(); vm.setQsTile(slot, null); onDismiss() }) { Text("Clear") }
                 }
-                TextButton(onClick = onDismiss) { Text("Done") }
+                if (dialog) {
+                    Button(onClick = onDismiss, contentPadding = PaddingValues(horizontal = 16.dp)) { Text("Done") }
+                } else {
+                    TextButton(onClick = onDismiss) { Text("Done") }
+                }
             }
         }
 }
