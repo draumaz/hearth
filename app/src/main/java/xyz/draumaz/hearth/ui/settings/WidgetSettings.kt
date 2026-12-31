@@ -5,6 +5,7 @@ import android.content.ComponentName
 import android.content.Context
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -12,7 +13,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
@@ -54,10 +54,10 @@ import xyz.draumaz.hearth.widgets.widgetEntityIds
  * widget shows and which camera the camera widget does, each with a way to put it on the home
  * screen where the launcher allows apps to offer one.
  */
-fun LazyListScope.widgetSection(vm: HearthViewModel, s: Settings, entities: Map<String, EntityState>, hidden: Set<String>) {
-    item { SectionTitle("Home screen") }
-    item(key = "widgetButtons") { WidgetButtonsCard(vm, s, entities, hidden) }
-    item(key = "widgetCamera") { WidgetCameraCard(vm, s, entities, hidden) }
+@Composable
+internal fun WidgetSection(vm: HearthViewModel, s: Settings, entities: Map<String, EntityState>, hidden: Set<String>) {
+    WidgetButtonsCard(vm, s, entities, hidden)
+    WidgetCameraCard(vm, s, entities, hidden)
 }
 
 @Composable
@@ -89,7 +89,7 @@ private fun WidgetButtonsCard(vm: HearthViewModel, s: Settings, entities: Map<St
             }
         }
         Spacer(Modifier.height(8.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilledTonalButton(onClick = { haptics.tap(); picking = true }) { Text("Choose") }
             if (s.widgetEntities != null) {
                 TextButton(onClick = { haptics.confirm(); vm.setWidgetEntities(null) }) { Text("Use favourites") }

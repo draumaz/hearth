@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -62,13 +61,8 @@ import xyz.draumaz.hearth.ui.components.rememberHaptics
  * (the same sheet an unbound tile opens from the shade); on Android 13+ a bound one can be
  * offered straight to Quick Settings.
  */
-fun LazyListScope.qsTileSection(vm: HearthViewModel, s: Settings, entities: Map<String, EntityState>) {
-    item { SectionTitle("Quick Settings") }
-    item(key = "qsTiles") { QsTilesCard(vm, s, entities) }
-}
-
 @Composable
-private fun QsTilesCard(vm: HearthViewModel, s: Settings, entities: Map<String, EntityState>) {
+internal fun QsTilesCard(vm: HearthViewModel, s: Settings, entities: Map<String, EntityState>) {
     val haptics = rememberHaptics()
     val context = LocalContext.current
     Card {

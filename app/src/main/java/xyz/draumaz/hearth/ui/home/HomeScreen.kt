@@ -18,31 +18,29 @@ import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalWindowInfo
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Build
@@ -71,8 +69,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -86,8 +85,12 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
@@ -97,16 +100,16 @@ import xyz.draumaz.hearth.ha.ConnectionState
 import xyz.draumaz.hearth.ha.EntityKind
 import xyz.draumaz.hearth.ha.EntityState
 import xyz.draumaz.hearth.ui.HearthViewModel
-import xyz.draumaz.hearth.ui.controls.ControlPane
 import xyz.draumaz.hearth.ui.components.EntityTile
 import xyz.draumaz.hearth.ui.components.ExpressiveSprings
 import xyz.draumaz.hearth.ui.components.GlassBottomSheet
+import xyz.draumaz.hearth.ui.components.HearthMark
 import xyz.draumaz.hearth.ui.components.IconPickerSheet
 import xyz.draumaz.hearth.ui.components.LocalSheetAnchor
-import xyz.draumaz.hearth.ui.components.HearthMark
 import xyz.draumaz.hearth.ui.components.formatNumber
 import xyz.draumaz.hearth.ui.components.pressScale
 import xyz.draumaz.hearth.ui.components.rememberHaptics
+import xyz.draumaz.hearth.ui.controls.ControlPane
 import xyz.draumaz.hearth.ui.nicknamed
 
 private const val FavouritesKey = "favourites"
@@ -560,7 +563,7 @@ private fun RenameCameraDialog(original: String, current: String?, onRename: (St
  * spinner, no words and no red, unless it hasn't come back within [OfflineGraceMs].
  */
 @Composable
-private fun PlaceChip(location: String, actual: ConnectionState, onRetry: () -> Unit) {
+private fun PlaceChip(location: String, actual: ConnectionState, onRetry: () -> Unit, inset: Dp, showConnected: Boolean) {
     var everConnected by remember { mutableStateOf(false) }
     var longOffline by remember { mutableStateOf(false) }
     val blip = actual is ConnectionState.Connecting || (actual is ConnectionState.Failed && !actual.authFailed)
@@ -588,7 +591,7 @@ private fun PlaceChip(location: String, actual: ConnectionState, onRetry: () -> 
         color = if (failed) scheme.errorContainer else scheme.surfaceContainerHigh,
         contentColor = if (failed) scheme.onErrorContainer else scheme.onSurface,
     ) {
-        ChipBody {
+        ChipBody(inset) {
             Box(Modifier.size(ChipIconSize), contentAlignment = Alignment.Center) {
                 when (state) {
                     ConnectionState.Connecting -> LoadingIndicator(Modifier.size(ChipIconSize), color = LocalContentColor.current)
@@ -601,54 +604,51 @@ private fun PlaceChip(location: String, actual: ConnectionState, onRetry: () -> 
                     )
                 }
             }
-            Spacer(Modifier.width(8.dp))
-            Text(location, style = MaterialTheme.typography.labelLarge)
-            AnimatedVisibility(
-                visible = !quiet,
-                // Anchored at the start, so the words fold away behind the name, not over it.
-                enter = expandHorizontally(ExpressiveSprings.defaultSpatial(), expandFrom = Alignment.Start) + fadeIn(),
-                exit = shrinkHorizontally(ExpressiveSprings.defaultSpatial(), shrinkTowards = Alignment.Start) + fadeOut(ExpressiveSprings.fastEffects()),
-            ) {
-                AnimatedContent(
-                    when (state) {
-                        ConnectionState.Connected -> "Connected"
-                        ConnectionState.Connecting -> "Connecting"
-                        ConnectionState.Idle -> "Paused"
-                        is ConnectionState.Failed -> if (state.authFailed) "Token rejected" else "Offline · tap to retry"
-                    },
-                    transitionSpec = { fadeIn(ExpressiveSprings.defaultEffects()) togetherWith fadeOut(ExpressiveSprings.fastEffects()) },
-                    label = "connText",
+            FlowRow {
+                Text(location, style = MaterialTheme.typography.labelLarge)
+                AnimatedVisibility(
+                    visible = !quiet && (state != ConnectionState.Connected || showConnected),
+                    // Anchored at the start, so the words fold away behind the name, not over it.
+                    enter = expandHorizontally(ExpressiveSprings.defaultSpatial(), expandFrom = Alignment.Start) + fadeIn(),
+                    exit = shrinkHorizontally(ExpressiveSprings.defaultSpatial(), shrinkTowards = Alignment.Start) + fadeOut(ExpressiveSprings.fastEffects()),
                 ) {
-                    Text(
-                        " · $it",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = LocalContentColor.current.copy(alpha = 0.7f),
-                    )
+                    AnimatedContent(
+                        when (state) {
+                            ConnectionState.Connected -> "Connected"
+                            ConnectionState.Connecting -> "Connecting"
+                            ConnectionState.Idle -> "Paused"
+                            is ConnectionState.Failed -> if (state.authFailed) "Token rejected" else "Offline · tap to retry"
+                        },
+                        transitionSpec = { fadeIn(ExpressiveSprings.defaultEffects()) togetherWith fadeOut(ExpressiveSprings.fastEffects()) },
+                        label = "connText",
+                    ) {
+                        Text(
+                            " · $it",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = LocalContentColor.current.copy(alpha = 0.7f),
+                        )
+                    }
                 }
             }
         }
     }
 }
 
-/**
- * Every chip in the row is built on this, at one fixed height, so the place chip and the
- * summary chips line up exactly whatever they hold.
- */
 @Composable
-private fun ChipBody(content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit) {
+private fun ChipBody(inset: Dp, content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit) {
     Row(
-        Modifier.height(ChipHeight).padding(horizontal = 14.dp),
+        Modifier.heightIn(min = 36.dp).padding(horizontal = inset, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(ChipGap),
         verticalAlignment = Alignment.CenterVertically,
         content = content,
     )
 }
 
-private val ChipHeight = 36.dp
 /** How long a dropped connection may take to come back before the chip calls it offline. */
 private const val OfflineGraceMs = 12_000L
 private val ChipIconSize = 18.dp
 
-private val ChipRowHeight = 40.dp
+private val ChipGap = 6.dp
 
 private class Chip(val key: String, val icon: ImageVector, val text: String, val alert: Boolean = false, val onClick: (() -> Unit)? = null)
 
@@ -662,7 +662,7 @@ private fun SummaryChips(
     onRetry: () -> Unit,
     onLightsOff: () -> Unit,
 ) {
-    val chips = remember(entities, hidden) {
+    val chips = remember(entities, hidden, tempUnit) {
         val visible = entities.values.filter { it.entityId !in hidden }
         buildList {
             val lights = visible.count { it.domain == "light" && it.state == "on" }
@@ -676,33 +676,54 @@ private fun SummaryChips(
             }
         }
     }
-    // A fixed height, so the row never grows or collapses as chips come and go (or before
-    // Home Assistant has answered at all).
-    LazyRow(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        // No inset: the chips' edges line up with the tiles' below.
-        modifier = Modifier.padding(vertical = 6.dp).height(ChipRowHeight),
-    ) {
-        // The home's name and its connection lead the row, so place and state read as one line.
-        item(key = "place") { PlaceChip(location ?: "Home", connection, onRetry) }
-        items(chips, key = { it.key }) { chip ->
-            val interaction = remember { MutableInteractionSource() }
-            val scheme = MaterialTheme.colorScheme
-            Surface(
-                onClick = { chip.onClick?.invoke() },
-                enabled = chip.onClick != null,
-                shape = CircleShape,
-                color = if (chip.alert) scheme.errorContainer else scheme.surfaceContainerHigh,
-                contentColor = if (chip.alert) scheme.onErrorContainer else scheme.onSurface,
-                interactionSource = interaction,
-                modifier = Modifier.animateItem().pressScale(interaction, 0.9f),
-            ) {
-                ChipBody {
-                    Icon(chip.icon, null, Modifier.size(ChipIconSize))
-                    Spacer(Modifier.width(8.dp))
-                    AnimatedContent(chip.text, transitionSpec = { fadeIn(ExpressiveSprings.defaultEffects()) togetherWith fadeOut(ExpressiveSprings.fastEffects()) }, label = "chip") {
-                        Text(it, style = MaterialTheme.typography.labelLarge)
+    val name = location ?: "Home"
+    val measurer = rememberTextMeasurer()
+    val style = MaterialTheme.typography.labelLarge
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
+        // Measure the longest prefix that fits at the current font scale. Share
+        // its spare width between the chips, then let FlowRow wrap the rest.
+        fun width(text: String) = measurer.measure(text, style, softWrap = false).size.width
+        val widths = listOf(width(name)) + chips.map { width(it.text) }
+        val (inset, showConnected) = with(LocalDensity.current) {
+            val gap = ChipGap.roundToPx()
+            val minimum = 6.dp.roundToPx()
+            val maximum = 14.dp.roundToPx()
+            // Each chip has an icon gap and, except for the last, a trailing gap.
+            var remaining = constraints.maxWidth + gap
+            var padding = maximum
+            for ((index, label) in widths.withIndex()) {
+                remaining -= label + ChipIconSize.roundToPx() + 2 * gap
+                val fit = remaining / (2 * (index + 1))
+                if (fit < minimum) break
+                padding = minOf(fit, maximum)
+            }
+            val spare = remaining - 2 * padding * widths.size
+            padding.toDp() to (spare >= width(" · Connected"))
+        }
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(ChipGap),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            PlaceChip(name, connection, onRetry, inset, showConnected)
+            chips.forEach { chip ->
+                key(chip.key) {
+                    val interaction = remember { MutableInteractionSource() }
+                    val scheme = MaterialTheme.colorScheme
+                    Surface(
+                        onClick = { chip.onClick?.invoke() },
+                        enabled = chip.onClick != null,
+                        shape = CircleShape,
+                        color = if (chip.alert) scheme.errorContainer else scheme.surfaceContainerHigh,
+                        contentColor = if (chip.alert) scheme.onErrorContainer else scheme.onSurface,
+                        interactionSource = interaction,
+                        modifier = Modifier.pressScale(interaction, 0.9f),
+                    ) {
+                        ChipBody(inset) {
+                            Icon(chip.icon, null, Modifier.size(ChipIconSize))
+                            AnimatedContent(chip.text, transitionSpec = { fadeIn(ExpressiveSprings.defaultEffects()) togetherWith fadeOut(ExpressiveSprings.fastEffects()) }, label = "chip") {
+                                Text(it, style = MaterialTheme.typography.labelLarge)
+                            }
+                        }
                     }
                 }
             }

@@ -1,15 +1,17 @@
 package xyz.draumaz.hearth.ui.settings
 
 import android.os.Build
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -17,17 +19,23 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Code
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Videocam
+import androidx.compose.material.icons.rounded.Watch
+import androidx.compose.material.icons.rounded.WbSunny
+import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -39,33 +47,39 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withLink
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import xyz.draumaz.hearth.ha.ConnectionState
+import xyz.draumaz.hearth.tiles.EntityTileService
 import xyz.draumaz.hearth.ui.HearthViewModel
 import xyz.draumaz.hearth.ui.components.ExpressiveShapes
-import xyz.draumaz.hearth.ui.components.HearthMark
 import xyz.draumaz.hearth.ui.components.PaneSplit
 import xyz.draumaz.hearth.ui.components.Panes
 import xyz.draumaz.hearth.ui.components.ReadableGutter
-import xyz.draumaz.hearth.ui.components.ShapeBadgeBox
+import xyz.draumaz.hearth.ui.components.ShapeBadge
 import xyz.draumaz.hearth.ui.components.expressiveContainerPair
 import xyz.draumaz.hearth.ui.components.rememberHaptics
 import xyz.draumaz.hearth.ui.nicknamed
+import xyz.draumaz.hearth.watch.watchEntityIds
+import xyz.draumaz.hearth.widgets.widgetEntityIds
 
 @Composable
 fun SettingsScreen(vm: HearthViewModel, listState: LazyListState, topPadding: Dp, bottomPadding: Dp, split: PaneSplit? = null) {
@@ -84,125 +98,110 @@ fun SettingsScreen(vm: HearthViewModel, listState: LazyListState, topPadding: Dp
     }
     val s = settings ?: return
 
-    val allCameras = remember(entities.keys, registry.hidden) {
+    val allCameras = remember(entities, registry.hidden) {
         entities.values.filter { it.domain == "camera" && it.entityId !in registry.hidden }.sortedBy { it.name }
     }
     val chosen = s.cameras
 
-    // The server and cameras; then the watch, feel and about. One list on a phone (kept to a
-    // readable width on a tablet), two columns when the window is split.
+    val status = when (val c = connection) {
+        ConnectionState.Connected -> "Connected"
+        ConnectionState.Connecting -> "Connecting…"
+        ConnectionState.Idle -> "Paused"
+        is ConnectionState.Failed -> c.message
+    }
     val first: LazyListScope.() -> Unit = {
-        item {
-            Text("Settings", style = MaterialTheme.typography.displaySmallEmphasized, modifier = Modifier.padding(start = 4.dp, top = 12.dp, bottom = 8.dp))
+        item("title") {
+            Text("Settings", style = MaterialTheme.typography.headlineLargeEmphasized, modifier = Modifier.padding(start = 4.dp, top = 8.dp))
         }
-        item {
-            Card {
-                Text(config?.locationName ?: "Home Assistant", style = MaterialTheme.typography.titleLargeEmphasized)
-                Text(
-                    credentials?.baseUrl ?: "",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    listOfNotNull(
-                        when (val c = connection) {
-                            ConnectionState.Connected -> "Connected"
-                            ConnectionState.Connecting -> "Connecting…"
-                            ConnectionState.Idle -> "Paused in the background"
-                            is ConnectionState.Failed -> c.message
-                        },
-                        config?.version?.takeIf { it.isNotBlank() }?.let { "Home Assistant $it" },
-                        "${entities.size} entities",
-                    ).joinToString(" · "),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(Modifier.height(12.dp))
-                FilledTonalButton(onClick = { haptics.tap(); confirmSignOut = true }, shapes = ButtonDefaults.shapes()) {
-                    Icon(Icons.AutoMirrored.Rounded.Logout, null, Modifier.size(ButtonDefaults.IconSize))
-                    Spacer(Modifier.width(ButtonDefaults.IconSpacing))
-                    Text("Sign out")
-                }
-            }
-        }
-
-        item { SectionTitle("Cameras") }
-        item {
-            Card {
-                Text("Refresh the home page camera every", style = MaterialTheme.typography.bodyLarge)
-                Spacer(Modifier.height(10.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf(2, 3, 5, 10).forEach { sec ->
-                        ToggleButton(checked = s.cameraRefreshSec == sec, onCheckedChange = { if (it) { haptics.tick(); vm.setCameraRefresh(sec) } }) { Text("${sec}s") }
-                    }
-                }
-                Text(
-                    "Stills refresh only while the app is open and the card is on screen. Full screen streams live. " +
-                        "Long-press a camera on Home to show only that one.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 10.dp),
-                )
-            }
-        }
-        if (allCameras.isNotEmpty()) {
-            items(allCameras, key = { it.entityId }) { cam ->
-                val on = chosen?.contains(cam.entityId) ?: true
-                SwitchRow(cam.nicknamed(settings).name, on, icon = { Icon(Icons.Rounded.Videocam, null) }) { checked ->
-                    haptics.toggle(checked)
-                    val current = chosen ?: allCameras.map { it.entityId }
-                    vm.setCameras(if (checked) current + cam.entityId else current - cam.entityId)
-                }
-            }
-            if (chosen != null) {
-                item(key = "showAllCameras") {
-                    TextButton(onClick = { haptics.confirm(); vm.setCameras(null) }, modifier = Modifier.animateItem()) {
-                        Text("Show all cameras")
+        item("server") {
+            Group {
+                Disclosure(Icons.Rounded.Home, config?.locationName ?: "Home Assistant", "$status · ${entities.size} entities") {
+                    Card {
+                        Text(credentials?.baseUrl.orEmpty(), style = MaterialTheme.typography.bodyMedium)
+                        config?.version?.takeIf { it.isNotBlank() }?.let {
+                            Text("Home Assistant $it", style = MaterialTheme.typography.bodySmall)
+                        }
+                        TextButton(onClick = { haptics.tap(); confirmSignOut = true }) {
+                            Icon(Icons.AutoMirrored.Rounded.Logout, null, Modifier.size(ButtonDefaults.IconSize))
+                            Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+                            Text("Sign out")
+                        }
                     }
                 }
             }
         }
-
+        item("appearance") {
+            SectionTitle("Appearance")
+            Group {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    SwitchRow(Icons.Rounded.Palette, "Wallpaper colours", s.dynamicColor, "Use your system palette") {
+                        haptics.toggle(it); vm.setDynamicColor(it)
+                    }
+                }
+                SwitchRow(Icons.Rounded.AutoAwesome, "Ambient motion", s.ambientMotion, "Animate active tiles and fans") {
+                    haptics.toggle(it); vm.setAmbientMotion(it)
+                }
+                SwitchRow(Icons.Rounded.WbSunny, "Sun arc", s.sunArc, "Show the sun’s path on Home") {
+                    haptics.toggle(it); vm.setSunArc(it)
+                }
+            }
+        }
     }
     val second: LazyListScope.() -> Unit = {
-        widgetSection(vm, s, entities, registry.hidden)
-        watchSection(vm, s, entities, registry.hidden)
-        qsTileSection(vm, s, entities)
-
-        item { SectionTitle("Feel") }
-        item {
-            SwitchRow("Ambient motion", s.ambientMotion, subtitle = "Active tiles turn slowly, and fans spin with their speed") {
-                haptics.toggle(it); vm.setAmbientMotion(it)
-            }
-        }
-        item {
-            SwitchRow("Sun arc", s.sunArc, subtitle = "The sun's path across the day, faintly, in Home's empty space") {
-                haptics.toggle(it); vm.setSunArc(it)
-            }
-        }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            item {
-                SwitchRow("Wallpaper colours", s.dynamicColor, subtitle = "Off uses Hearth's own warm palette") {
-                    haptics.toggle(it); vm.setDynamicColor(it)
+        item("controls") {
+            SectionTitle("Cameras and controls")
+            Group {
+                val shown = allCameras.count { chosen == null || it.entityId in chosen }
+                val cameraSummary = if (allCameras.isEmpty()) "No cameras available"
+                    else "$shown of ${allCameras.size} shown · ${s.cameraRefreshSec}s refresh"
+                Disclosure(Icons.Rounded.Videocam, "Home cameras", cameraSummary) {
+                    Card {
+                        Text("Preview refresh interval", style = MaterialTheme.typography.titleMediumEmphasized)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf(2, 3, 5, 10).forEach { sec ->
+                                ToggleButton(
+                                    checked = s.cameraRefreshSec == sec,
+                                    onCheckedChange = { if (it) { haptics.tick(); vm.setCameraRefresh(sec) } },
+                                ) { Text("${sec}s") }
+                            }
+                        }
+                        Text(
+                            "Previews refresh while visible. Tap for live video or long-press on Home to show just one camera.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    allCameras.forEach { cam ->
+                        val on = chosen?.contains(cam.entityId) ?: true
+                        SwitchRow(Icons.Rounded.Videocam, cam.nicknamed(s).name, on) { checked ->
+                            haptics.toggle(checked)
+                            val current = chosen ?: allCameras.map { it.entityId }
+                            vm.setCameras(if (checked) current + cam.entityId else current - cam.entityId)
+                        }
+                    }
+                    if (chosen != null) {
+                        TextButton(onClick = { haptics.confirm(); vm.setCameras(null) }) { Text("Show all cameras") }
+                    }
+                }
+                Disclosure(Icons.Rounded.Widgets, "Widgets", controlsSummary(widgetEntityIds(s).size, s.widgetEntities == null)) {
+                    WidgetSection(vm, s, entities, registry.hidden)
+                }
+                Disclosure(Icons.Rounded.Tune, "Quick Settings", "${s.qsTiles.size} of ${EntityTileService.SlotCount} tiles assigned") {
+                    QsTilesCard(vm, s, entities)
+                }
+                Disclosure(Icons.Rounded.Watch, "Watch", controlsSummary(watchEntityIds(s).size, s.watchEntities == null)) {
+                    WatchSection(vm, s, entities, registry.hidden)
                 }
             }
         }
-
-        item {
-            Column(Modifier.fillMaxWidth().padding(top = 32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                HearthMark(Icons.Rounded.Home, size = 84.dp)
-                Spacer(Modifier.height(10.dp))
-                Text("Hearth", style = MaterialTheme.typography.titleMediumEmphasized)
-                Text("A native client for Home Assistant", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Spacer(Modifier.height(6.dp))
+        item("about") {
+            Column(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 val primary = MaterialTheme.colorScheme.primary
                 Text(
                     buildAnnotatedString {
-                        version?.let { append("Version $it · ") }
-                        append("by ")
+                        append("Hearth")
+                        version?.let { append(" $it") }
+                        append(" · by ")
                         withLink(LinkAnnotation.Url(AuthorUrl, TextLinkStyles(SpanStyle(color = primary, fontWeight = FontWeight.SemiBold)))) {
                             append("draumaz")
                         }
@@ -210,17 +209,17 @@ fun SettingsScreen(vm: HearthViewModel, listState: LazyListState, topPadding: Dp
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Spacer(Modifier.height(8.dp))
-                TextButton(onClick = { haptics.tap(); uriHandler.openUri(RepoUrl) }, shapes = ButtonDefaults.shapes()) {
-                    Icon(Icons.Rounded.Code, null, Modifier.size(ButtonDefaults.IconSize))
-                    Spacer(Modifier.width(ButtonDefaults.IconSpacing))
-                    Text("Source on GitHub")
-                }
-                Spacer(Modifier.height(4.dp))
-                FilledTonalButton(onClick = { haptics.tap(); uriHandler.openUri(KofiUrl) }, shapes = ButtonDefaults.shapes()) {
-                    Icon(Icons.Rounded.Favorite, null, Modifier.size(ButtonDefaults.IconSize))
-                    Spacer(Modifier.width(ButtonDefaults.IconSpacing))
-                    Text("Support on Ko-fi")
+                FlowRow(horizontalArrangement = Arrangement.Center) {
+                    TextButton(onClick = { haptics.tap(); uriHandler.openUri(RepoUrl) }) {
+                        Icon(Icons.Rounded.Code, null, Modifier.size(ButtonDefaults.IconSize))
+                        Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+                        Text("GitHub")
+                    }
+                    TextButton(onClick = { haptics.tap(); uriHandler.openUri(KofiUrl) }) {
+                        Icon(Icons.Rounded.Favorite, null, Modifier.size(ButtonDefaults.IconSize))
+                        Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+                        Text("Support on Ko-fi")
+                    }
                 }
             }
         }
@@ -264,41 +263,75 @@ private const val RepoUrl = "https://github.com/draumaz/hearth"
 private const val AuthorUrl = "https://github.com/draumaz"
 private const val KofiUrl = "https://ko-fi.com/draumaz"
 
-@Composable
-internal fun SectionTitle(text: String) {
-    Text(text, style = MaterialTheme.typography.labelLargeEmphasized, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 8.dp, top = 16.dp))
+private fun controlsSummary(count: Int, favourites: Boolean): String {
+    val controls = if (count == 1) "1 control" else "$count controls"
+    return if (favourites) "$controls from favourites" else "$controls selected"
 }
 
 @Composable
-internal fun Card(content: @Composable () -> Unit) {
-    Surface(shape = RoundedCornerShape(32.dp), color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(20.dp)) { content() }
+private fun SectionTitle(text: String) {
+    Text(
+        text, style = MaterialTheme.typography.labelLargeEmphasized, color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(start = 20.dp, top = 6.dp, bottom = 8.dp),
+    )
+}
+
+@Composable
+private fun Group(content: @Composable () -> Unit) {
+    Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(vertical = 6.dp)) { content() }
     }
 }
 
 @Composable
-internal fun SwitchRow(
-    title: String,
-    checked: Boolean,
-    subtitle: String? = null,
-    icon: (@Composable () -> Unit)? = null,
-    onChange: (Boolean) -> Unit,
-) {
-    Surface(shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
-        Row(
-            Modifier.clickable(role = Role.Switch) { onChange(!checked) }.padding(horizontal = 18.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (icon != null) {
-                val (bg, fg) = expressiveContainerPair(title)
-                ShapeBadgeBox(ExpressiveShapes.forKey(title), size = 40.dp, container = bg, contentColor = fg, content = icon)
-                Spacer(Modifier.width(14.dp))
-            }
-            Column(Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.titleMediumEmphasized)
-                subtitle?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-            }
-            Switch(checked = checked, onCheckedChange = onChange)
+internal fun Card(content: @Composable () -> Unit) {
+    Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp)) { content() }
+    }
+}
+
+@Composable
+private fun SettingRow(icon: ImageVector, title: String, subtitle: String?, modifier: Modifier, trailing: @Composable () -> Unit) {
+    Row(
+        modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        val (bg, fg) = expressiveContainerPair(icon.name)
+        ShapeBadge(icon, ExpressiveShapes.forKey(icon.name), container = bg, content = fg)
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleMediumEmphasized)
+            subtitle?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
+        trailing()
+    }
+}
+
+@Composable
+private fun Disclosure(icon: ImageVector, title: String, subtitle: String, content: @Composable () -> Unit) {
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    val haptics = rememberHaptics()
+    val angle by animateFloatAsState(if (expanded) 180f else 0f, label = "expand")
+    SettingRow(
+        icon, title, subtitle,
+        Modifier.semantics { stateDescription = if (expanded) "Expanded" else "Collapsed" }
+            .clickable(role = Role.Button, onClickLabel = if (expanded) "Collapse" else "Expand") {
+                haptics.tap()
+                expanded = !expanded
+            },
+    ) {
+        Icon(Icons.Rounded.ExpandMore, null, Modifier.rotate(angle))
+    }
+    AnimatedVisibility(expanded) {
+        Column(Modifier.padding(horizontal = 8.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            content()
+        }
+    }
+}
+
+@Composable
+private fun SwitchRow(icon: ImageVector, title: String, checked: Boolean, subtitle: String? = null, onChange: (Boolean) -> Unit) {
+    SettingRow(icon, title, subtitle, Modifier.toggleable(checked, role = Role.Switch, onValueChange = onChange)) {
+        Switch(checked = checked, onCheckedChange = null)
     }
 }

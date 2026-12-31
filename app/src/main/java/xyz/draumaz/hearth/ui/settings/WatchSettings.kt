@@ -3,17 +3,17 @@ package xyz.draumaz.hearth.ui.settings
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -68,11 +68,11 @@ import xyz.draumaz.hearth.watch.watchable
  * camera tile shows, and how sharp and how often that camera is fetched (over Bluetooth, so
  * smaller is snappier).
  */
-fun LazyListScope.watchSection(vm: HearthViewModel, s: Settings, entities: Map<String, EntityState>, hidden: Set<String>) {
-    item { SectionTitle("Watch") }
-    item(key = "watchStatus") { WatchStatusCard() }
-    item(key = "watchButtons") { WatchButtonsCard(vm, s, entities, hidden) }
-    item(key = "watchCamera") { WatchCameraCard(vm, s, entities, hidden) }
+@Composable
+internal fun WatchSection(vm: HearthViewModel, s: Settings, entities: Map<String, EntityState>, hidden: Set<String>) {
+    WatchStatusCard()
+    WatchButtonsCard(vm, s, entities, hidden)
+    WatchCameraCard(vm, s, entities, hidden)
 }
 
 @Composable
@@ -100,8 +100,7 @@ private fun WatchStatusCard() {
             )
         }
         Text(
-            "Hearth's tiles on Wear OS have no network of their own: everything goes through this phone. " +
-                "So the watch reaches Home Assistant wherever the phone does, VPN (Tailscale and the like) included.",
+            "Your watch connects to Home Assistant through this phone, including over VPN.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(top = 10.dp),
@@ -137,7 +136,7 @@ private fun WatchButtonsCard(vm: HearthViewModel, s: Settings, entities: Map<Str
             }
         }
         Spacer(Modifier.height(8.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilledTonalButton(onClick = { haptics.tap(); picking = true }) { Text("Choose") }
             if (s.watchEntities != null) {
                 TextButton(onClick = { haptics.confirm(); vm.setWatchEntities(null) }) { Text("Use favourites") }
@@ -244,7 +243,7 @@ private fun WatchCameraCard(vm: HearthViewModel, s: Settings, entities: Map<Stri
         Spacer(Modifier.height(14.dp))
         Text("Picture", style = MaterialTheme.typography.bodyLarge)
         Spacer(Modifier.height(8.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             CameraQualityPreset.entries.forEach { preset ->
                 ToggleButton(
                     checked = s.watchCameraQuality == preset.name,
@@ -255,7 +254,7 @@ private fun WatchCameraCard(vm: HearthViewModel, s: Settings, entities: Map<Stri
         Spacer(Modifier.height(14.dp))
         Text("Live view refreshes every", style = MaterialTheme.typography.bodyLarge)
         Spacer(Modifier.height(8.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             listOf(2, 5, 10, 30).forEach { sec ->
                 ToggleButton(
                     checked = s.watchCameraRefreshSec == sec,
