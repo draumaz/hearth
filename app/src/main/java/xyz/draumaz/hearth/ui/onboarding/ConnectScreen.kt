@@ -1,5 +1,8 @@
 package xyz.draumaz.hearth.ui.onboarding
 
+import android.Manifest
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
@@ -56,7 +59,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -64,12 +66,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import com.google.mlkit.vision.barcode.common.Barcode
-import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
-import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.tasks.await
 import xyz.draumaz.hearth.ui.HearthViewModel
 import xyz.draumaz.hearth.ui.components.ExpressiveSprings
 import xyz.draumaz.hearth.ui.components.HearthMark
@@ -91,7 +88,6 @@ fun ConnectScreen(vm: HearthViewModel) {
     val shake = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
     val haptics = rememberHaptics()
-    val context = LocalContext.current
     val focus = LocalFocusManager.current
 
     fun connect() {
@@ -119,21 +115,34 @@ fun ConnectScreen(vm: HearthViewModel) {
         }
     }
 
-    fun scan() {
-        val options = GmsBarcodeScannerOptions.Builder().setBarcodeFormats(Barcode.FORMAT_QR_CODE).build()
-        scope.launch {
-            try {
-                val raw = GmsBarcodeScanning.getClient(context, options).startScan().await().rawValue ?: return@launch
-                val parsed = vm.parseQr(raw) ?: return@launch
-                token = parsed.token
-                parsed.baseUrl?.let { url = it }
-                haptics.confirm()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                error = "Couldn't open the scanner"
-            }
-        }
+    var scanning by rememberSaveable { mutableStateOf(false) }
+    val cameraPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        scanning = granted
+        if (!granted) error = "Allow camera access in Hearth’s app settings to scan, or paste the token."
+    }
+    if (scanning) {
+        TokenScanner(
+            onDismiss = { scanning = false },
+            onError = { message ->
+                scanning = false
+                error = message
+                haptics.reject()
+            },
+            onScan = { raw ->
+                scanning = false
+                val parsed = vm.parseQr(raw)
+                if (parsed == null) {
+                    error = "Scan the long-lived access token QR code from Home Assistant."
+                    haptics.reject()
+                } else {
+                    showToken = false
+                    token = parsed.token
+                    parsed.baseUrl?.let { url = it }
+                    error = null
+                    haptics.confirm()
+                }
+            },
+        )
     }
 
     Column(
@@ -202,7 +211,13 @@ fun ConnectScreen(vm: HearthViewModel) {
             }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 FilledTonalButton(
-                    onClick = { haptics.tap(); scan() },
+                    enabled = !busy && !scanning,
+                    onClick = {
+                        haptics.tap()
+                        focus.clearFocus()
+                        error = null
+                        cameraPermission.launch(Manifest.permission.CAMERA)
+                    },
                     modifier = Modifier.height(56.dp),
                     shapes = ButtonDefaults.shapes(),
                 ) {

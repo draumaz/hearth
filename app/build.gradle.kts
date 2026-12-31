@@ -106,7 +106,11 @@ dependencies {
     implementation(libs.kotlinx.coroutines.play.services)
     // Flow <-> java.util.concurrent.Flow.Publisher, for the device controls service.
     implementation(libs.kotlinx.coroutines.jdk9)
-    implementation(libs.play.services.code.scanner)
+    implementation(libs.camera.camera2)
+    implementation(libs.camera.lifecycle)
+    implementation(libs.camera.view)
+    implementation(libs.androidx.concurrent.futures.ktx)
+    implementation(libs.zxing)
     implementation(libs.play.services.wearable)
 
     testImplementation(libs.junit)

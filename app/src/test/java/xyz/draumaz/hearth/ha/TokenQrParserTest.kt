@@ -34,4 +34,14 @@ class TokenQrParserTest {
     fun rejectsBlankInput() {
         assertNull(TokenQrParser.parse("   "))
     }
+
+    @Test fun rejectsUnrelatedCodesAndMissingCredentials() {
+        for (value in listOf("https://ha.example", "WIFI:S:test;;", "not a token", "{}", "{broken", """{"token":null}""")) {
+            assertNull(TokenQrParser.parse(value))
+        }
+    }
+
+    @Test fun acceptsExplicitBearerToken() {
+        assertEquals("abc", TokenQrParser.parse("Bearer abc")?.token)
+    }
 }

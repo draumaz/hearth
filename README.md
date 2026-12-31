@@ -66,7 +66,7 @@ Hearth on Wear OS replaces [WristBridge](https://github.com/draumaz/wristbridge)
 1. In Home Assistant, open your profile → **Security** → **Long-lived access tokens**, and create
    one.
 2. In Hearth, enter your server's address (for example `http://homeassistant.local:8123`) and the
-   token, or scan the token's QR code.
+   token, or tap **Scan** and allow camera access to scan the token’s QR code. Hearth decodes the image on your device.
 3. Hearth picks a few favourites to start; long-press the empty space below them on Home to
    arrange them, or tap **Add devices** there to add more.
 

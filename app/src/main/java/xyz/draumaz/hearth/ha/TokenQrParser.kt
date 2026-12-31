@@ -27,7 +27,7 @@ object TokenQrParser {
         if (trimmed.isEmpty()) return null
 
         // 1. JSON payload: {"token": "...", "url": "..."} or {"access_token": "..."}
-        if (trimmed.startsWith("{") && trimmed.endsWith("}")) {
+        if (trimmed.startsWith("{")) {
             val obj = runCatching { HaJson.decodeFromString<JsonObject>(trimmed) }.getOrNull()
             if (obj != null) {
                 val token = (obj["token"] ?: obj["access_token"])
@@ -41,6 +41,7 @@ object TokenQrParser {
                     return ParsedTokenQr(token = token, baseUrl = url)
                 }
             }
+            return null
         }
 
         // 2. URI with ?token=... or ?access_token=...
@@ -61,6 +62,7 @@ object TokenQrParser {
                 val token = (params["token"] ?: params["access_token"])?.trim()
                 if (!token.isNullOrBlank()) {
                     val base = if (uri.scheme == "http" || uri.scheme == "https") {
+                        if (uri.host.isNullOrBlank()) return null
                         val portPart = if (uri.port != -1) ":${uri.port}" else ""
                         "${uri.scheme}://${uri.host}$portPart"
                     } else {
@@ -69,10 +71,16 @@ object TokenQrParser {
                     return ParsedTokenQr(token = token, baseUrl = base)
                 }
             }
+            return null
         }
 
         // 3. Default: Home Assistant's native Long-Lived Access Token QR (raw JWT / token string)
         val cleaned = trimmed.removePrefix("Bearer ").trim()
-        return if (cleaned.isNotEmpty()) ParsedTokenQr(token = cleaned) else null
+        // A QR for Wi-Fi, a pairing code or arbitrary text must not replace an existing token.
+        if (cleaned.isEmpty() || cleaned.any { it.isWhitespace() }) return null
+        if (!trimmed.startsWith("Bearer ") && !jwt.matches(cleaned)) return null
+        return ParsedTokenQr(token = cleaned)
     }
+
+    private val jwt = Regex("[A-Za-z0-9_-]+[.][A-Za-z0-9_-]+[.][A-Za-z0-9_-]+")
 }
